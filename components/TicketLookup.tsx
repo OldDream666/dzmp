@@ -278,7 +278,7 @@ export function TicketLookup() {
         <button
           type="submit"
           disabled={state.loading}
-          className="flex items-center justify-center rounded-xl bg-indigo-600 py-3 text-base font-semibold text-white shadow-lg shadow-indigo-500/30 transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-indigo-300"
+          className="flex items-center justify-center rounded-xl bg-[#9d0000] py-3 text-base font-semibold text-white shadow-lg shadow-rose-500/30 transition hover:bg-[#b30000] disabled:cursor-not-allowed disabled:bg-rose-300"
         >
           {state.loading ? "查询中..." : "查看我的电子门票"}
         </button>
@@ -292,7 +292,7 @@ export function TicketLookup() {
         <div className="flex flex-col gap-3 rounded-2xl border border-indigo-50 bg-white/80 px-4 py-3 text-sm text-zinc-600 shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <span className="text-left leading-relaxed">已找到电子门票，可随时打开弹窗查看二维码。</span>
           <button
-            className="w-full rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-indigo-500 sm:w-auto sm:px-6"
+            className="w-full rounded-full bg-[#9d0000] px-4 py-2 text-sm font-semibold text-white shadow hover:bg-[#b30000] sm:w-auto sm:px-6"
             onClick={() => setModalOpen(true)}
           >
             打开门票
@@ -333,12 +333,17 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-3xl rounded-3xl border border-indigo-100 bg-white/95 p-5 shadow-2xl sm:p-6"
+        className="relative w-full max-w-3xl rounded-3xl border border-white/30 bg-white/85 p-5 shadow-2xl sm:p-6"
+        style={{
+          backgroundImage: 'linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.65)), url("/pic/background.jpg")',
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+        }}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex-1 min-w-0">
-            <p className="text-xs uppercase tracking-[0.3em] text-indigo-500">E-Ticket</p>
+            <p className="text-xs uppercase tracking-[0.3em] text-[#9d0000]">E-Ticket</p>
             <h2 className="mt-1 text-2xl font-semibold text-zinc-900">元旦晚会电子门票</h2>
           </div>
           <div className="flex flex-shrink-0 items-center gap-2">
@@ -370,7 +375,7 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           <InfoItem label="姓名" value={ticketInfo.studentName} />
           <InfoItem label="学号/工号" value={ticketInfo.studentNumber} />
-          <InfoItem label="门票编号" value={displayCode} copyable={Boolean(ticketInfo.ticketCode)} />
+          <InfoItem label="门票编号" value={displayCode} />
         </div>
 
         <div className="mt-6 grid gap-5 lg:grid-cols-[260px_1fr]">
@@ -380,7 +385,7 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
               type="button"
               onClick={onRefresh}
               disabled={refreshing}
-              className="text-sm font-medium text-indigo-600 hover:text-indigo-500 disabled:text-zinc-400"
+              className="text-sm font-medium text-[#9d0000] hover:text-[#b30000] disabled:text-zinc-400"
             >
               {refreshing ? "刷新中..." : "手动刷新二维码"}
             </button>
@@ -407,31 +412,11 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
   );
 }
 
-function InfoItem({ label, value, copyable }: { label: string; value: string; copyable?: boolean }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async () => {
-    if (!copyable) return;
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch (error) {
-      console.warn("copy failed", error);
-    }
-  };
-
+function InfoItem({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-2xl border border-zinc-100 bg-zinc-50/70 px-4 py-3">
       <p className="text-xs uppercase tracking-widest text-zinc-400">{label}</p>
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-lg font-medium text-zinc-900">{value}</p>
-        {copyable && (
-          <button onClick={handleCopy} className="text-xs text-indigo-600 hover:text-indigo-500" type="button">
-            {copied ? "已复制" : "复制"}
-          </button>
-        )}
-      </div>
+      <p className="text-lg font-medium text-zinc-900">{value}</p>
     </div>
   );
 }

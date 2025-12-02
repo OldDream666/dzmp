@@ -33,7 +33,7 @@ export default function LotteryPage() {
   const [history, setHistory] = useState<LotteryHistoryEntry[]>([]);
   const [loadingLists, setLoadingLists] = useState(false);
 
-  const [themeKeyword, setThemeKeyword] = useState("璀璨之夜 · 共绘新章");
+  const [themeKeyword, setThemeKeyword] = useState("马到成工 · 共赴新元");
   const [prizeLabel, setPrizeLabel] = useState("幸运观众");
   const [operatorLabel, setOperatorLabel] = useState("主持人");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
