@@ -37,7 +37,7 @@ export interface TicketWithQrPayload {
   qrExpiresAt: string;
 }
 
-function mapTicket(record: TicketRecord): PublicTicket {
+export function mapTicket(record: TicketRecord): PublicTicket {
   return {
     id: record.id,
     studentName: record.student_name,

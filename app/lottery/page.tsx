@@ -1,0 +1,579 @@
+"use client";
+
+import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+const STORAGE_KEY = "dzmp-admin-token";
+
+interface PublicTicketLite {
+  id: string;
+  studentName: string;
+  studentNumber: string;
+  ticketCode: string | null;
+  status: "checked_in" | "issued" | "revoked";
+}
+
+type LotteryCandidate = PublicTicketLite;
+
+interface LotteryHistoryEntry {
+  id: string;
+  prizeLabel: string | null;
+  operator: string | null;
+  createdAt: string;
+  ticket: PublicTicketLite;
+}
+
+export default function LotteryPage() {
+  const [tokenInput, setTokenInput] = useState("");
+  const [token, setToken] = useState("");
+  const [isVerified, setIsVerified] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  const [candidates, setCandidates] = useState<LotteryCandidate[]>([]);
+  const [history, setHistory] = useState<LotteryHistoryEntry[]>([]);
+  const [loadingLists, setLoadingLists] = useState(false);
+
+  const [themeKeyword, setThemeKeyword] = useState("璀璨之夜 · 共绘新章");
+  const [prizeLabel, setPrizeLabel] = useState("幸运观众");
+  const [operatorLabel, setOperatorLabel] = useState("主持人");
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [rolling, setRolling] = useState(false);
+  const [highlights, setHighlights] = useState<LotteryCandidate[]>([]);
+  const [lockedWinners, setLockedWinners] = useState<LotteryCandidate[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const [showControls, setShowControls] = useState(false);
+  const [batchSize, setBatchSize] = useState(1);
+  const rollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pickRandomCandidates = useCallback(
+    (count: number) => {
+      if (!candidates.length) {
+        return [];
+      }
+      const pool = [...candidates];
+      for (let i = pool.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      return pool.slice(0, Math.min(count, pool.length));
+    },
+    [candidates]
+  );
+
+  const requireVerification = useMemo(() => !isVerified, [isVerified]);
+
+  const verifyToken = useCallback(
+    async (candidate?: string, options?: { silent?: boolean }) => {
+      const value = candidate ?? tokenInput;
+      const trimmed = value.trim();
+      if (!trimmed) {
+        if (!options?.silent) {
+          setLoginError("请输入管理员口令");
+        }
+        return false;
+      }
+      setVerifying(true);
+      try {
+        const response = await fetch("/api/admin/verify", {
+          method: "POST",
+          headers: { "x-admin-token": trimmed },
+        });
+        if (!response.ok) {
+          throw new Error("令牌无效或已过期");
+        }
+        setToken(trimmed);
+        setTokenInput(trimmed);
+        setIsVerified(true);
+        if (!options?.silent) {
+          setShowControls(true);
+          setStatusMessage("验证成功，正在载入抽奖名单...");
+        }
+        window.localStorage.setItem(STORAGE_KEY, trimmed);
+        setLoginError(null);
+        return true;
+      } catch (error) {
+        if (!options?.silent) {
+          setLoginError((error as Error).message ?? "验证失败");
+        }
+        setIsVerified(false);
+        window.localStorage.removeItem(STORAGE_KEY);
+        return false;
+      } finally {
+        setVerifying(false);
+      }
+    },
+    [tokenInput]
+  );
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (stored) {
+      setTokenInput(stored);
+      verifyToken(stored, { silent: true });
+    }
+  }, [verifyToken]);
+
+  const fetchLists = useCallback(async () => {
+    if (!token) return;
+    setLoadingLists(true);
+    setErrorMessage(null);
+    try {
+      const [candidateRes, historyRes] = await Promise.all([
+        fetch("/api/admin/lottery/candidates", { headers: { "x-admin-token": token } }),
+        fetch("/api/admin/lottery/history?limit=30", { headers: { "x-admin-token": token } }),
+      ]);
+      if (!candidateRes.ok) {
+        throw new Error("无法获取候选名单");
+      }
+      if (!historyRes.ok) {
+        throw new Error("无法获取历史记录");
+      }
+      const candidateData = await candidateRes.json();
+      const historyData = await historyRes.json();
+      setCandidates(candidateData.candidates ?? []);
+      setHistory(historyData.results ?? []);
+      if ((candidateData.candidates ?? []).length === 0) {
+        setStatusMessage("没有可抽取的已入场观众");
+      } else {
+        setStatusMessage(null);
+      }
+    } catch (error) {
+      setErrorMessage((error as Error).message ?? "抽奖数据加载失败");
+    } finally {
+      setLoadingLists(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (isVerified) {
+      fetchLists();
+    }
+  }, [isVerified, fetchLists]);
+
+  useEffect(() => {
+    if (!rolling) {
+      if (rollTimerRef.current) {
+        clearInterval(rollTimerRef.current);
+        rollTimerRef.current = null;
+      }
+      return;
+    }
+    setHighlights(pickRandomCandidates(batchSize));
+    rollTimerRef.current = setInterval(() => {
+      setHighlights(pickRandomCandidates(batchSize));
+    }, 80);
+    return () => {
+      if (rollTimerRef.current) {
+        clearInterval(rollTimerRef.current);
+        rollTimerRef.current = null;
+      }
+    };
+  }, [rolling, pickRandomCandidates, batchSize]);
+
+  const startRolling = useCallback(() => {
+    if (!candidates.length) {
+      setStatusMessage("当前没有可抽奖的已入场观众");
+      return;
+    }
+    setLockedWinners([]);
+    setErrorMessage(null);
+    setStatusMessage("抽奖进行中...");
+    setHighlights(pickRandomCandidates(batchSize));
+    setRolling(true);
+  }, [candidates, pickRandomCandidates, batchSize]);
+
+  const stopRolling = useCallback(() => {
+    setRolling(false);
+    setStatusMessage("抽奖已暂停，按 Enter 确认或 R 重新开始");
+  }, []);
+
+  const reroll = useCallback(() => {
+    setLockedWinners([]);
+    setHighlights([]);
+    startRolling();
+  }, [startRolling]);
+
+  const confirmWinner = useCallback(async () => {
+    if (!highlights.length || confirming) {
+      return;
+    }
+    setConfirming(true);
+    setErrorMessage(null);
+    const winners = highlights.slice(0, Math.min(batchSize, highlights.length));
+    try {
+      const recorded: LotteryHistoryEntry[] = [];
+      for (const winner of winners) {
+        const response = await fetch("/api/admin/lottery/result", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-admin-token": token,
+          },
+          body: JSON.stringify({
+            ticketId: winner.id,
+            prizeLabel: prizeLabel || null,
+            operator: operatorLabel || null,
+          }),
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.message ?? "记录中奖失败");
+        }
+        const result = await response.json();
+        recorded.push(result);
+      }
+      setRolling(false);
+      setLockedWinners(winners);
+      setHighlights(winners);
+      setHistory((prev) => [...recorded, ...prev].slice(0, 30));
+      setStatusMessage(`已抽取 ${winners.length} 位观众`);
+    } catch (error) {
+      setErrorMessage((error as Error).message ?? "记录中奖失败");
+    } finally {
+      setConfirming(false);
+    }
+  }, [highlights, confirming, token, prizeLabel, operatorLabel, batchSize]);
+
+  useEffect(() => {
+    if (!isVerified) return;
+    const handler = (event: KeyboardEvent) => {
+      if ((event.target as HTMLElement)?.tagName === "INPUT" || (event.target as HTMLElement)?.tagName === "TEXTAREA") {
+        return;
+      }
+      if (event.code === "KeyK" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        setShowControls((prev) => !prev);
+        return;
+      }
+      if (event.code === "Space") {
+        event.preventDefault();
+        if (rolling) {
+          stopRolling();
+        } else {
+          startRolling();
+        }
+      }
+      if (event.code === "Enter") {
+        event.preventDefault();
+        if (!rolling) {
+          confirmWinner();
+        }
+      }
+      if (event.code === "KeyR") {
+        event.preventDefault();
+        reroll();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [isVerified, rolling, startRolling, stopRolling, reroll, confirmWinner]);
+
+  const handleLogout = () => {
+    setIsVerified(false);
+    setToken("");
+    setTokenInput("");
+    window.localStorage.removeItem(STORAGE_KEY);
+    setShowControls(false);
+    setHighlights([]);
+    setLockedWinners([]);
+    setRolling(false);
+  };
+
+  const activeSlots = lockedWinners.length ? lockedWinners : highlights;
+  const slotCount = Math.max(batchSize, activeSlots.length || 0, 1);
+  const displaySlots: Array<LotteryCandidate | null> = [...activeSlots];
+  while (displaySlots.length < slotCount) {
+    displaySlots.push(null);
+  }
+  const gridColumns = Math.min(displaySlots.length, 3) || 1;
+  const prizeText = prizeLabel || "幸运观众";
+
+  return (
+    <main className="relative min-h-screen overflow-hidden bg-[#030712] text-white lg:h-screen">
+      <BackgroundGrid />
+      <div className="relative z-10 mx-auto flex min-h-screen max-w-[1600px] flex-col gap-8 px-4 py-8 sm:px-8 lg:h-full lg:overflow-hidden">
+        <div className="rounded-3xl border border-white/15 bg-white/5 px-6 py-4 text-center backdrop-blur">
+          <p className="text-xs uppercase tracking-[0.6em] text-indigo-300">Gala Theme</p>
+          <p className="mt-2 text-3xl font-semibold text-white tracking-[0.25em]">{themeKeyword}</p>
+        </div>
+        {requireVerification && (
+          <header className="flex flex-col gap-1">
+            <p className="text-xs uppercase tracking-[0.4em] text-indigo-400">New Year Gala 2026</p>
+            <h1 className="text-3xl font-bold text-white">炫彩抽奖中心</h1>
+            <p className="text-sm text-indigo-100/80">仅限已入场观众参与</p>
+          </header>
+        )}
+
+        {requireVerification ? (
+          <VerifyCard verifying={verifying} tokenInput={tokenInput} onTokenChange={setTokenInput} onSubmit={() => verifyToken()} error={loginError} />
+        ) : (
+          <section className="grid flex-1 gap-10 overflow-hidden lg:grid-cols-[2.8fr_1fr] min-h-0">
+            <div className="flex h-full min-h-0 flex-col rounded-[42px] border border-white/10 bg-black/25 px-8 py-10 backdrop-blur lg:px-16 lg:py-16">
+              <div
+                className="grid h-full min-h-[60vh] gap-8"
+                style={{ gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))` }}
+              >
+                {displaySlots.map((slot, index) => {
+                  const name = slot?.studentName ?? "等待抽奖";
+                  const number = slot?.studentNumber ?? "-";
+                  const code = slot?.ticketCode ?? "-";
+                  return (
+                    <div
+                      key={slot?.id ?? `placeholder-${index}`}
+                      className="flex flex-col items-center justify-center rounded-[32px] border border-white/10 bg-gradient-to-b from-[#0b0f1c] to-[#05060c] px-6 py-8 text-center shadow-2xl"
+                    >
+                      <p className="text-base uppercase tracking-[0.65em] text-indigo-400">Lucky Winner</p>
+                      <p className="mt-4 text-lg uppercase tracking-[0.4em] text-indigo-200/80">{prizeText}</p>
+                      <p className="mt-8 text-7xl font-bold text-white drop-shadow-[0_16px_40px_rgba(79,70,229,0.5)]">{name}</p>
+                      <p className="mt-4 text-4xl text-indigo-100">{number}</p>
+                      <p className="mt-3 text-xl text-indigo-200/80">门票编号：{code}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex h-full min-h-0 flex-col rounded-3xl border border-white/10 bg-white/5 p-8 backdrop-blur lg:p-10">
+              <h3 className="text-2xl font-semibold text-white">中奖墙</h3>
+              <div className="mt-4 flex-1 space-y-3 overflow-y-auto pr-2 min-h-0 max-h-full">
+                {history.length === 0 && <p className="text-sm text-white/50">暂无记录</p>}
+                {history.map((entry) => (
+                  <div key={entry.id} className="rounded-2xl border border-white/10 bg-black/40 px-5 py-4">
+                    <p className="text-lg font-semibold text-white">{entry.ticket.studentName}</p>
+                    <p className="text-base text-white/70">{entry.ticket.studentNumber}</p>
+                    <p className="text-xs text-white/50">门票 {entry.ticket.ticketCode ?? "-"}</p>
+                    <div className="mt-2 flex items-center justify-between text-xs text-indigo-200/80">
+                      <span>{entry.prizeLabel ?? prizeLabel}</span>
+                      <span>{new Date(entry.createdAt).toLocaleTimeString("zh-CN", { hour12: false })}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+      {!requireVerification && showControls && (
+        <ControlPanel
+          onClose={() => setShowControls(false)}
+          onLogout={handleLogout}
+          rolling={rolling}
+          startRolling={startRolling}
+          stopRolling={stopRolling}
+          confirmWinner={confirmWinner}
+          reroll={reroll}
+          prizeLabel={prizeLabel}
+          operatorLabel={operatorLabel}
+          setPrizeLabel={setPrizeLabel}
+          setOperatorLabel={setOperatorLabel}
+          batchSize={batchSize}
+          setBatchSize={setBatchSize}
+          themeKeyword={themeKeyword}
+          setThemeKeyword={setThemeKeyword}
+          hasHighlights={highlights.length > 0}
+          confirming={confirming}
+          loadingLists={loadingLists}
+          fetchLists={fetchLists}
+          statusMessage={statusMessage}
+          errorMessage={errorMessage}
+          candidatesCount={candidates.length}
+          winnersCount={history.length}
+        />
+      )}
+    </main>
+  );
+}
+
+function VerifyCard({ verifying, tokenInput, onTokenChange, onSubmit, error }: { verifying: boolean; tokenInput: string; onTokenChange: (value: string) => void; onSubmit: () => void; error: string | null }) {
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    onSubmit();
+  };
+  return (
+    <form onSubmit={handleSubmit} className="mx-auto w-full max-w-xl rounded-3xl border border-white/10 bg-white/10 p-8 text-white backdrop-blur">
+      <h2 className="text-2xl font-semibold">管理员验证</h2>
+      <p className="mt-2 text-sm text-white/60">请输入后台令牌以解锁抽奖系统。</p>
+      <input
+        type="password"
+        value={tokenInput}
+        onChange={(event) => onTokenChange(event.target.value)}
+        className="mt-6 w-full rounded-2xl border border-white/20 bg-black/20 px-4 py-3 text-lg focus:border-indigo-400 focus:outline-none"
+        placeholder="Admin Token"
+      />
+      {error && <p className="mt-2 text-sm text-rose-300">{error}</p>}
+      <button
+        type="submit"
+        disabled={verifying}
+        className="mt-6 w-full rounded-2xl bg-indigo-600 py-3 text-lg font-semibold text-white shadow-lg shadow-indigo-500/30 transition hover:bg-indigo-500 disabled:bg-indigo-300"
+      >
+        {verifying ? "验证中..." : "进入抽奖"}
+      </button>
+      <p className="mt-3 text-xs text-white/50">如需协助，请联系现场技术人员。</p>
+    </form>
+  );
+}
+
+interface ControlPanelProps {
+  onClose: () => void;
+  onLogout: () => void;
+  rolling: boolean;
+  startRolling: () => void;
+  stopRolling: () => void;
+  confirmWinner: () => void;
+  reroll: () => void;
+  prizeLabel: string;
+  operatorLabel: string;
+  setPrizeLabel: (value: string) => void;
+  setOperatorLabel: (value: string) => void;
+  batchSize: number;
+  setBatchSize: Dispatch<SetStateAction<number>>;
+  themeKeyword: string;
+  setThemeKeyword: (value: string) => void;
+  hasHighlights: boolean;
+  confirming: boolean;
+  loadingLists: boolean;
+  fetchLists: () => Promise<void>;
+  statusMessage: string | null;
+  errorMessage: string | null;
+  candidatesCount: number;
+  winnersCount: number;
+}
+
+function ControlPanel(props: ControlPanelProps) {
+  const {
+    onClose,
+    onLogout,
+    rolling,
+    startRolling,
+    stopRolling,
+    confirmWinner,
+    reroll,
+    prizeLabel,
+    operatorLabel,
+    setPrizeLabel,
+    setOperatorLabel,
+    batchSize,
+    setBatchSize,
+    themeKeyword,
+    setThemeKeyword,
+    hasHighlights,
+    confirming,
+    loadingLists,
+    fetchLists,
+    statusMessage,
+    errorMessage,
+    candidatesCount,
+    winnersCount,
+  } = props;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 py-10 text-white">
+      <div className="w-full max-w-3xl rounded-3xl border border-white/20 bg-[#0b0f1c] p-8 shadow-2xl">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-semibold">控制面板</h2>
+          <div className="flex items-center gap-3 text-sm text-white/70">
+            <button onClick={onLogout} className="rounded-full border border-white/20 px-4 py-1 hover:text-white">
+              切换令牌
+            </button>
+            <button onClick={onClose} className="rounded-full border border-white/20 px-4 py-1 hover:text-white">
+              收起
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-6 grid gap-4 sm:grid-cols-4">
+          <label className="space-y-2 text-sm text-white/70 sm:col-span-2">
+            <span>晚会主题词</span>
+            <input
+              value={themeKeyword}
+              onChange={(event) => setThemeKeyword(event.target.value)}
+              className="w-full rounded-2xl border border-white/20 bg-white/5 px-4 py-2 text-white focus:border-indigo-400 focus:outline-none"
+            />
+          </label>
+          <label className="space-y-2 text-sm text-white/70">
+            <span>当前奖项</span>
+            <input
+              value={prizeLabel}
+              onChange={(event) => setPrizeLabel(event.target.value)}
+              className="w-full rounded-2xl border border-white/20 bg-white/5 px-4 py-2 text-white focus:border-indigo-400 focus:outline-none"
+            />
+          </label>
+          <label className="space-y-2 text-sm text-white/70">
+            <span>主持人/操作者</span>
+            <input
+              value={operatorLabel}
+              onChange={(event) => setOperatorLabel(event.target.value)}
+              className="w-full rounded-2xl border border-white/20 bg-white/5 px-4 py-2 text-white focus:border-indigo-400 focus:outline-none"
+            />
+          </label>
+          <label className="space-y-2 text-sm text-white/70">
+            <span>每轮抽取数量</span>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={batchSize}
+              onChange={(event) => setBatchSize(Math.max(1, Math.floor(Number(event.target.value) || 1)))}
+              className="w-full rounded-2xl border border-white/20 bg-white/5 px-4 py-2 text-white focus:border-indigo-400 focus:outline-none"
+            />
+          </label>
+        </div>
+
+        <div className="mt-6 grid gap-4 sm:grid-cols-4">
+          <InfoStat label="待抽人数" value={candidatesCount.toString()} />
+          <InfoStat label="已中奖" value={winnersCount.toString()} />
+          <InfoStat label="每轮数量" value={batchSize.toString()} />
+          <InfoStat label="状态" value={rolling ? "抽奖中" : "暂停"} />
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center gap-4">
+          <ActionButton label={rolling ? "暂停" : "开始"} onClick={rolling ? stopRolling : startRolling} variant={rolling ? "secondary" : "primary"} />
+          <ActionButton label="确认中奖" onClick={confirmWinner} disabled={!hasHighlights || rolling || confirming} />
+          <ActionButton label="重新抽取" onClick={reroll} variant="ghost" />
+          <button onClick={fetchLists} className="rounded-full border border-white/20 px-6 py-3 text-sm text-white/80 transition hover:text-white" disabled={loadingLists}>
+            {loadingLists ? "更新中..." : "刷新名单"}
+          </button>
+        </div>
+
+        <p className="mt-4 text-xs text-white/60">快捷键：Space 开始/暂停 · Enter 确认 · R 重新抽取 · Ctrl/Cmd + K 显示/关闭面板</p>
+        <p className="mt-1 text-xs text-white/50">“每轮抽取数量”会在单次确认时写入对应数量的中奖记录。</p>
+        {statusMessage && <p className="mt-2 text-sm text-indigo-200/90">{statusMessage}</p>}
+        {errorMessage && <p className="mt-1 text-sm text-rose-300">{errorMessage}</p>}
+      </div>
+    </div>
+  );
+}
+
+function InfoStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-center">
+      <p className="text-sm text-white/60">{label}</p>
+      <p className="mt-2 text-2xl font-bold text-white">{value}</p>
+    </div>
+  );
+}
+
+function ActionButton({ label, onClick, variant = "primary", disabled }: { label: string; onClick: () => void; variant?: "primary" | "secondary" | "ghost"; disabled?: boolean }) {
+  const base = "rounded-full px-8 py-3 text-sm font-semibold transition";
+  const styles = {
+    primary: "bg-indigo-600 text-white hover:bg-indigo-500",
+    secondary: "bg-white/10 text-white hover:bg-white/20",
+    ghost: "border border-white/20 text-white/80 hover:text-white",
+  } as const;
+  return (
+    <button onClick={onClick} disabled={disabled} className={`${base} ${styles[variant]} ${disabled ? "cursor-not-allowed opacity-50" : ""}`}>
+      {label}
+    </button>
+  );
+}
+
+function BackgroundGrid() {
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      <div className="absolute inset-0 bg-gradient-to-b from-indigo-900/40 via-transparent to-black" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(79,70,229,0.25),_transparent_55%)]" />
+      <div className="absolute inset-0 opacity-40" style={{ backgroundImage: "linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px), linear-gradient(0deg, rgba(255,255,255,0.05) 1px, transparent 1px)", backgroundSize: "80px 80px" }} />
+    </div>
+  );
+}

@@ -6,6 +6,7 @@
 
 - **学生入口（`/`）**：姓名+学号验证后自动弹出门票 Modal，保留最近一次提交信息，展示唯一门票编号并支持二维码倒计时刷新与状态提示。
 - **管理端（`/admin`）**：管理员令牌登录，支持 Excel 批量发放/删除、分页搜索、发放人追踪以及一键导出全量门票 Excel。
+- **抽奖大屏（`/lottery`）**：仅限已入场观众参与，默认展示纯净 LED 动画与中奖墙，可用快捷键+隐藏控制面板写回中奖结果。
 - **检票端（`/checkin`）**：摄像头扫码或扫码枪/粘贴方式录入二维码，实时调用后台接口完成签名校验、核销及日志记录。
 - **后端能力**：Node.js API Route + PostgreSQL，自动建表、二维码签名（HMAC）、检票日志、状态同步。
 - **票号策略**：所有新票自动分配 `20260000-20269999` 区段的顺序编号，删除的票号会回收再利用，管理员与检票端均可查看，学生端支持复制。
@@ -78,6 +79,9 @@
 | `POST` | `/api/admin/bulk-delete` | 批量删除选中的门票 |
 | `GET` | `/api/admin/tickets` | 管理端分页/搜索门票列表（支持 `q`、`page`、`limit` 查询参数） |
 | `POST` | `/api/admin/export` | 导出全部门票（可带 `search` 字段过滤） |
+| `GET` | `/api/admin/lottery/candidates` | 抽奖候选人列表，仅返回已入场且未中过奖的门票 |
+| `GET` | `/api/admin/lottery/history` | 最近中奖记录，支持 `limit` 查询参数 |
+| `POST` | `/api/admin/lottery/result` | 写入中奖结果，参数包含 `ticketId` 与可选 `prizeLabel` |
 | `POST` | `/api/check-in` | 检票核验接口（摄像头扫码/扫码枪输入的原文） |
 
 所有受保护接口都需要在请求头附带 `x-admin-token: <ADMIN_API_TOKEN>` 或 `Authorization: Bearer <token>`。
@@ -108,3 +112,10 @@
 - “导出全部” 会忽略当前选择，直接向 `/api/admin/export` 提交（可选的）搜索词，后台会导出匹配该条件的整份数据，由 `exceljs` 生成包含姓名、学号、门票编号、状态、发放/核验时间、核验闸口等字段的 Excel（文件名形如 `tickets-<timestamp>.xlsx`）。
 
 如需扩展通知推送或与校园统一认证对接，可在 `lib/tickets.ts` 和对应 API Route 基础上继续迭代。
+
+## LED 抽奖大屏
+
+- 抽奖入口位于 `/lottery`，进入后需输入管理员口令，验证成功会拉取所有已入场（`checked_in`）且未中过奖的观众名单。
+- 页面默认隐藏所有按钮与文字提示，但仍可使用快捷键（Space 开始/暂停、Enter 确认、R 重新抽）；按 `Ctrl/Cmd + K` 可呼出控制面板执行按钮操作、修改奖项、设置“每轮抽取数量”或刷新名单，中奖人信息依旧通过 `/api/admin/lottery/result` 写入 `lottery_results` 表并同步中奖墙。
+- 控制面板设置“每轮抽取数量”后，左侧滚动区会同时显示对应数量的候选卡片，主持人在暂停后按一次“确认”即可批量写入多名中奖观众。
+- 如需导出中奖数据，可直接查询 `lottery_results` 表或扩展后台 API；抽奖记录与门票信息存在外键关联，可追溯到具体观众。

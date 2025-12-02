@@ -6,7 +6,7 @@ export default function Home() {
     <main className="min-h-screen bg-gradient-to-b from-indigo-50 via-white to-white px-4 py-8 font-sans text-zinc-900 sm:px-6 sm:py-12">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-10">
         <header className="rounded-3xl border border-white/70 bg-white/80 p-6 shadow-lg shadow-indigo-100 sm:p-8">
-          <p className="text-xs uppercase tracking-[0.3em] text-indigo-500">New Year Gala 2025</p>
+          <p className="text-xs uppercase tracking-[0.3em] text-indigo-500">New Year Gala 2026</p>
           <h1 className="mt-3 text-4xl font-bold tracking-tight text-zinc-900">马到成工，除旧迎新</h1>
           <p className="mt-4 max-w-2xl text-lg text-zinc-600">
             以“马到成工，除旧迎新”为主题的学院元旦晚会，将通过音乐、舞蹈、话剧与创意互动串联起 2025 年度的精彩瞬间，邀你与全校师生共迎跨年倒计时，见证新一年愿望开启。

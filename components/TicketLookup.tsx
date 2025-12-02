@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 
 const STORAGE_KEY = "dzmp-ticket-profile";
+const TICKET_CACHE_KEY = "dzmp-ticket-cache";
 
 interface TicketResponse {
   ticket: {
@@ -39,6 +40,13 @@ export function TicketLookup() {
         const parsed = JSON.parse(stored);
         if (parsed?.name && parsed?.studentNumber) {
           setFormValues({ name: parsed.name, studentNumber: parsed.studentNumber });
+        }
+      }
+      const cachedTicket = window.localStorage.getItem(TICKET_CACHE_KEY);
+      if (cachedTicket) {
+        const parsedTicket = JSON.parse(cachedTicket) as TicketResponse;
+        if (parsedTicket?.ticket?.id) {
+          setState({ loading: false, error: null, ticket: parsedTicket });
         }
       }
     } catch (error) {
@@ -101,6 +109,7 @@ export function TicketLookup() {
 
       const data: TicketResponse = await response.json();
       setState({ loading: false, error: null, ticket: data });
+      window.localStorage.setItem(TICKET_CACHE_KEY, JSON.stringify(data));
       setModalOpen(true);
     } catch (error) {
       setState({ loading: false, error: (error as Error).message, ticket: null });
@@ -131,6 +140,7 @@ export function TicketLookup() {
         }
         const data: TicketResponse = await response.json();
         setState((prev) => ({ ...prev, ticket: data, loading: false, error: options?.silent ? prev.error : null }));
+        window.localStorage.setItem(TICKET_CACHE_KEY, JSON.stringify(data));
       } catch (error) {
         if (options?.silent) {
           console.warn("auto refresh failed", error);
@@ -214,6 +224,7 @@ export function TicketLookup() {
           if (!hasChange) {
             return prev;
           }
+          window.localStorage.setItem(TICKET_CACHE_KEY, JSON.stringify(data));
           return { ...prev, ticket: data };
         });
       } catch (error) {
@@ -252,7 +263,7 @@ export function TicketLookup() {
         </div>
         <div className="space-y-1">
           <label className="text-sm font-medium text-zinc-600" htmlFor="studentNumber">
-            学号
+            学号/工号
           </label>
           <input
             required
@@ -261,7 +272,7 @@ export function TicketLookup() {
             value={formValues.studentNumber}
             onChange={handleChange}
             className="w-full rounded-xl border border-zinc-200 px-4 py-3 text-base shadow-inner focus:border-indigo-500 focus:outline-none"
-            placeholder="请输入学号"
+            placeholder="请输入学号/工号"
           />
         </div>
         <button
@@ -273,14 +284,17 @@ export function TicketLookup() {
         </button>
         {state.error && <p className="text-sm text-red-500">{state.error}</p>}
         <p className="text-xs text-zinc-500">
-          温馨提示：数据用于领取晚会门票使用。提交姓名与学号信息即视为确认遵守活动规则。
+          温馨提示：数据用于领取晚会门票使用。提交姓名与学号/工号信息即视为确认遵守活动规则。
         </p>
       </form>
 
       {ticketInfo && (
-        <div className="flex items-center justify-between rounded-2xl border border-indigo-50 bg-white/70 px-4 py-3 text-sm text-zinc-600">
-          <span>已找到电子门票，可随时打开弹窗查看二维码。</span>
-          <button className="rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white" onClick={() => setModalOpen(true)}>
+        <div className="flex flex-col gap-3 rounded-2xl border border-indigo-50 bg-white/80 px-4 py-3 text-sm text-zinc-600 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-left leading-relaxed">已找到电子门票，可随时打开弹窗查看二维码。</span>
+          <button
+            className="w-full rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-indigo-500 sm:w-auto sm:px-6"
+            onClick={() => setModalOpen(true)}
+          >
             打开门票
           </button>
         </div>
@@ -322,30 +336,41 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
         className="relative w-full max-w-3xl rounded-3xl border border-indigo-100 bg-white/95 p-5 shadow-2xl sm:p-6"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex-1 min-w-0">
             <p className="text-xs uppercase tracking-[0.3em] text-indigo-500">E-Ticket</p>
-            <h2 className="text-2xl font-semibold text-zinc-900">元旦晚会电子门票</h2>
+            <h2 className="mt-1 text-2xl font-semibold text-zinc-900">元旦晚会电子门票</h2>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="rounded-full bg-indigo-50 px-3 py-1 text-sm font-medium text-indigo-600">
+          <div className="flex flex-shrink-0 items-center gap-2">
+            <span
+              className={`rounded-full px-3 py-1 text-sm font-medium ${
+                ticketInfo.status === "checked_in"
+                  ? "bg-emerald-50 text-emerald-600"
+                  : ticketInfo.status === "revoked"
+                  ? "bg-rose-50 text-rose-600"
+                  : "bg-indigo-50 text-indigo-600"
+              }`}
+            >
               {translateStatus(ticketInfo.status)}
             </span>
             <button
               onClick={onClose}
-              className="rounded-full bg-zinc-100 px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-200"
+              className="rounded-full bg-zinc-100 px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-200 whitespace-nowrap"
               type="button"
             >
               关闭
             </button>
           </div>
         </div>
+        <div className="mt-3 flex items-center gap-2 rounded-2xl bg-zinc-50 px-3 py-1 text-xs text-zinc-500 shadow-inner overflow-x-auto whitespace-nowrap">
+          <span className="font-semibold text-zinc-400">票据 ID</span>
+          <span className="font-mono text-zinc-700">{ticketInfo.id}</span>
+        </div>
 
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           <InfoItem label="姓名" value={ticketInfo.studentName} />
-          <InfoItem label="学号" value={ticketInfo.studentNumber} />
+          <InfoItem label="学号/工号" value={ticketInfo.studentNumber} />
           <InfoItem label="门票编号" value={displayCode} copyable={Boolean(ticketInfo.ticketCode)} />
-          <InfoItem label="票据 ID" value={ticketInfo.id} copyable />
         </div>
 
         <div className="mt-6 grid gap-5 lg:grid-cols-[260px_1fr]">

@@ -64,6 +64,18 @@ export async function ensureSchema() {
 
         CREATE INDEX IF NOT EXISTS idx_tickets_student_number ON tickets(student_number);
         CREATE INDEX IF NOT EXISTS idx_checkins_ticket_id ON checkins(ticket_id);
+
+        CREATE TABLE IF NOT EXISTS lottery_results (
+          id UUID PRIMARY KEY,
+          ticket_id UUID NOT NULL REFERENCES tickets(id),
+          prize_label TEXT,
+          operator TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        DROP INDEX IF EXISTS idx_lottery_ticket_id;
+        CREATE INDEX IF NOT EXISTS idx_lottery_ticket_id ON lottery_results(ticket_id);
+        CREATE INDEX IF NOT EXISTS idx_lottery_created_at ON lottery_results(created_at DESC);
       `)
       .then(() => undefined);
   }
