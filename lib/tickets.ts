@@ -15,6 +15,7 @@ export interface TicketRecord {
   updated_at: Date;
   checked_in_at: Date | null;
   checked_in_gate: string | null;
+  checked_in_verifier: string | null;
   ticket_code: number | null;
 }
 
@@ -29,6 +30,7 @@ export interface PublicTicket {
   updatedAt: string;
   checkedInAt: string | null;
   checkedInGate: string | null;
+  checkedInVerifier: string | null;
 }
 
 export interface TicketWithQrPayload {
@@ -49,6 +51,7 @@ export function mapTicket(record: TicketRecord): PublicTicket {
     updatedAt: record.updated_at.toISOString(),
     checkedInAt: record.checked_in_at ? record.checked_in_at.toISOString() : null,
     checkedInGate: record.checked_in_gate,
+    checkedInVerifier: record.checked_in_verifier,
   };
 }
 
@@ -59,10 +62,24 @@ export interface IssueTicketInput {
 }
 
 async function allocateTicketCode() {
-  const recycled = await claimRecycledTicketCode();
-  if (recycled !== null) {
-    return recycled;
+  while (true) {
+    const recycled = await claimRecycledTicketCode();
+    if (recycled !== null && (await isTicketCodeAvailable(recycled))) {
+      return recycled;
+    }
+
+    if (recycled !== null) {
+      continue;
+    }
+
+    const nextValue = await getNextSequenceTicketCode();
+    if (await isTicketCodeAvailable(nextValue)) {
+      return nextValue;
+    }
   }
+}
+
+async function getNextSequenceTicketCode() {
   try {
     const result = await dbQuery<{ ticket_code: string }>(
       "SELECT nextval('ticket_code_seq')::bigint AS ticket_code"
@@ -78,6 +95,11 @@ async function allocateTicketCode() {
     }
     throw error;
   }
+}
+
+async function isTicketCodeAvailable(code: number) {
+  const result = await dbQuery(`SELECT 1 FROM tickets WHERE ticket_code = $1 LIMIT 1`, [code]);
+  return result.rowCount === 0;
 }
 
 async function claimRecycledTicketCode() {
@@ -124,7 +146,8 @@ export async function issueTicket(input: IssueTicketInput): Promise<TicketWithQr
             qr_secret = $3,
             updated_at = NOW(),
             checked_in_at = NULL,
-            checked_in_gate = NULL
+          checked_in_gate = NULL,
+          checked_in_verifier = NULL
         WHERE student_number = $4
         RETURNING *
       `,
@@ -148,12 +171,10 @@ export async function issueTicket(input: IssueTicketInput): Promise<TicketWithQr
 }
 
 export async function deleteTicket(ticketId: string) {
+  await dbQuery(`DELETE FROM lottery_results WHERE ticket_id = $1`, [ticketId]);
   await dbQuery(`DELETE FROM checkins WHERE ticket_id = $1`, [ticketId]);
   const result = await dbQuery<TicketRecord>(`DELETE FROM tickets WHERE id = $1 RETURNING *`, [ticketId]);
   const record = result.rows[0];
-  if (record?.ticket_code) {
-    await dbQuery(`INSERT INTO ticket_code_pool(code) VALUES ($1) ON CONFLICT DO NOTHING`, [record.ticket_code]);
-  }
   return record ? mapTicket(record) : null;
 }
 
@@ -220,13 +241,21 @@ export async function checkInTicket(
 
   if (ticket.checked_in_at) {
     await logFailedScan(ticket.id, encodedPayload, gate || null, verifier || null, "already_checked_in");
-    return { success: false, reason: "门票已核销", ticket: mapTicket(ticket) };
+    return { success: false, reason: "门票已核验", ticket: mapTicket(ticket) };
   }
 
   const now = new Date();
   await dbQuery(
-    `UPDATE tickets SET status = 'checked_in', checked_in_at = $2, checked_in_gate = $3, updated_at = $2 WHERE id = $1`,
-    [ticket.id, now, gate]
+    `
+      UPDATE tickets
+      SET status = 'checked_in',
+          checked_in_at = $2,
+          checked_in_gate = $3,
+          checked_in_verifier = $4,
+          updated_at = $2
+      WHERE id = $1
+    `,
+    [ticket.id, now, gate || null, verifier || null]
   );
 
   await dbQuery(

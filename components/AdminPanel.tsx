@@ -13,6 +13,7 @@ interface PublicTicket {
   updatedAt: string;
   checkedInAt: string | null;
   checkedInGate: string | null;
+  checkedInVerifier: string | null;
 }
 
 interface BulkFailure {
@@ -400,7 +401,7 @@ export function AdminPanel() {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-xl font-semibold text-zinc-900">批量/单人发放</h2>
-            <p className="text-sm text-zinc-500">姓名+学号为唯一索引，重复导入会自动更新门票。</p>
+            <p className="text-sm text-zinc-500">学号/工号为唯一索引，重复导入会自动更新姓名、发放人字段。</p>
           </div>
           <button
             className="rounded-full border border-emerald-200 px-4 py-2 text-sm text-emerald-600 disabled:opacity-40"
@@ -441,7 +442,7 @@ export function AdminPanel() {
           <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
             <div>
               <h3 className="text-base font-semibold text-emerald-700">上传 Excel 批量发放</h3>
-              <p className="text-sm text-emerald-600">模板列顺序：姓名、学号/工号、发放人（可留空）。</p>
+              <p className="text-sm text-emerald-600">模板列顺序：姓名、学号/工号、发放人。</p>
             </div>
             <label className="inline-flex cursor-pointer items-center rounded-2xl bg-white px-4 py-2 text-sm font-medium text-emerald-600 shadow">
               {bulkUploading ? "导入中..." : "选择文件"}
@@ -471,12 +472,12 @@ export function AdminPanel() {
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 className="text-xl font-semibold text-zinc-900">门票总览</h2>
-            <p className="text-sm text-zinc-500">可按姓名或学号模糊搜索。</p>
+            <p className="text-sm text-zinc-500">可按姓名或学号/工号模糊搜索。</p>
           </div>
           <div className="flex flex-col gap-3 md:flex-row md:items-center">
             <input
               className="rounded-2xl border border-zinc-200 px-4 py-2"
-              placeholder="搜索姓名/学号"
+              placeholder="搜索姓名/学号/工号"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               onBlur={() => loadTickets(1, search)}
@@ -523,7 +524,7 @@ export function AdminPanel() {
                   />
                 </th>
                 <th className="py-2 pr-4">姓名</th>
-                <th className="py-2 pr-4">学号</th>
+                <th className="py-2 pr-4">学号/工号</th>
                 <th className="py-2 pr-4">门票编号</th>
                 <th className="py-2 pr-4">发放人</th>
                 <th className="py-2 pr-4">状态</th>

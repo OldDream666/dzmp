@@ -4,7 +4,7 @@ import { getTicketByStudent } from "@/lib/tickets";
 
 const payloadSchema = z.object({
   name: z.string().min(1, "请输入姓名"),
-  studentNumber: z.string().min(1, "请输入学号"),
+  studentNumber: z.string().min(1, "请输入学号/工号"),
 });
 
 export async function POST(request: Request) {

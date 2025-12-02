@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
         if (!studentName && !studentNumber) {
           return;
         }
-        validationFailures.push({ row: rowNumber, reason: "姓名或学号缺失" });
+        validationFailures.push({ row: rowNumber, reason: "姓名或学号/工号缺失" });
         return;
       }
 

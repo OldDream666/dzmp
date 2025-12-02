@@ -18,6 +18,7 @@ interface TicketPayload {
   status: TicketStatus;
   checkedInAt: string | null;
   checkedInGate: string | null;
+  checkedInVerifier: string | null;
 }
 
 interface ScanState {
@@ -40,6 +41,8 @@ export function CheckInPanel() {
   const [scanState, setScanState] = useState<ScanState>({ status: "idle" });
   const [processing, setProcessing] = useState(false);
   const [cooldownActive, setCooldownActive] = useState(false);
+  const [paramsLocked, setParamsLocked] = useState(false);
+  const [paramError, setParamError] = useState<string | null>(null);
   const lastScanRef = useRef<{ payload: string; timestamp: number } | null>(null);
   const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const SCAN_COOLDOWN = 1000;
@@ -121,6 +124,10 @@ export function CheckInPanel() {
         setScanState({ status: "error", message: token ? "二维码为空" : "请先完成令牌验证" });
         return;
       }
+      if (!paramsLocked) {
+        setScanState({ status: "error", message: "请先填写并保存现场参数" });
+        return;
+      }
       if (processing || cooldownActive) {
         return;
       }
@@ -141,7 +148,7 @@ export function CheckInPanel() {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
           if (
-            data?.reason === "门票已核销" &&
+            data?.reason === "门票已核验" &&
             lastSuccessRef.current &&
             data?.ticket?.id === lastSuccessRef.current.ticketId &&
             Date.now() - lastSuccessRef.current.timestamp <= SUPPRESS_WINDOW
@@ -164,7 +171,7 @@ export function CheckInPanel() {
         startCooldown(cooldownDuration);
       }
     },
-    [token, gate, verifier, processing, isVerified, cooldownActive, startCooldown]
+    [token, gate, verifier, processing, isVerified, cooldownActive, startCooldown, paramsLocked]
   );
 
   const handleScan = useCallback(
@@ -254,62 +261,123 @@ export function CheckInPanel() {
         </div>
       </section>
 
-      <section className="rounded-3xl border border-amber-100 bg-white/90 p-6 shadow-xl space-y-4">
-        <h2 className="text-xl font-semibold text-zinc-900">现场参数</h2>
+      <section className="rounded-3xl border border-amber-100 bg-white/90 p-6 shadow-xl space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-semibold text-zinc-900">现场参数</h2>
+            <p className="text-sm text-zinc-500">请先确认闸口与检票员信息。</p>
+          </div>
+          {paramsLocked && (
+            <button
+              type="button"
+              onClick={() => {
+                setParamsLocked(false);
+                setParamError(null);
+              }}
+              className="text-sm text-amber-600"
+            >
+              修改参数
+            </button>
+          )}
+        </div>
         <div className="grid gap-4 md:grid-cols-2">
           <label className="text-sm text-zinc-600">
             闸口/区域
-            <input className="mt-2 w-full rounded-2xl border border-zinc-200 px-4 py-2" value={gate} onChange={(e) => setGate(e.target.value)} />
+            <input
+              className="mt-2 w-full rounded-2xl border border-zinc-200 px-4 py-2"
+              value={gate}
+              disabled={paramsLocked}
+              onChange={(e) => setGate(e.target.value)}
+            />
           </label>
           <label className="text-sm text-zinc-600">
             检票员
-            <input className="mt-2 w-full rounded-2xl border border-zinc-200 px-4 py-2" value={verifier} onChange={(e) => setVerifier(e.target.value)} />
+            <input
+              className="mt-2 w-full rounded-2xl border border-zinc-200 px-4 py-2"
+              value={verifier}
+              disabled={paramsLocked}
+              onChange={(e) => setVerifier(e.target.value)}
+            />
           </label>
         </div>
+        {!paramsLocked && (
+          <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+            <button
+              type="button"
+              onClick={() => {
+                const trimmedGate = gate.trim();
+                const trimmedVerifier = verifier.trim();
+                if (!trimmedGate) {
+                  setParamError("请填写闸口/区域");
+                  return;
+                }
+                if (!trimmedVerifier) {
+                  setParamError("请填写检票员姓名");
+                  return;
+                }
+                setGate(trimmedGate);
+                setVerifier(trimmedVerifier);
+                setParamError(null);
+                setParamsLocked(true);
+              }}
+              className="rounded-2xl bg-amber-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-amber-500/30"
+            >
+              保存现场参数
+            </button>
+            {paramError && <p className="text-sm text-red-500">{paramError}</p>}
+          </div>
+        )}
+        {paramsLocked && <p className="text-sm text-emerald-600">参数已保存，可进行下一步扫码核验。</p>}
       </section>
 
-      <section className="rounded-3xl border border-emerald-100 bg-white/90 p-6 shadow-xl space-y-6">
-        <h2 className="text-xl font-semibold text-zinc-900">扫码核验</h2>
-        <p className="text-sm text-zinc-500">允许浏览器使用摄像头后即可开始扫描二维码，或粘贴扫码枪读取的原始内容。</p>
-        {token ? (
-          <div className="overflow-hidden rounded-3xl border border-zinc-100">
-            <div className="h-[320px] w-full">
-              <Scanner
-                onScan={handleScan}
-                scanDelay={500}
-                allowMultiple={false}
-                paused={processing || cooldownActive}
-                styles={{ container: { width: "100%", height: "100%" }, video: { width: "100%", height: "100%" } }}
-              />
+      {paramsLocked ? (
+        <section className="rounded-3xl border border-emerald-100 bg-white/90 p-6 shadow-xl space-y-6">
+          <h2 className="text-xl font-semibold text-zinc-900">扫码核验</h2>
+          <p className="text-sm text-zinc-500">允许浏览器使用摄像头后即可开始扫描二维码，或粘贴扫码枪读取的原始内容。</p>
+          {token ? (
+            <div className="overflow-hidden rounded-3xl border border-zinc-100">
+              <div className="h-[320px] w-full">
+                <Scanner
+                  onScan={handleScan}
+                  scanDelay={500}
+                  allowMultiple={false}
+                  paused={processing || cooldownActive}
+                  styles={{ container: { width: "100%", height: "100%" }, video: { width: "100%", height: "100%" } }}
+                />
+              </div>
             </div>
+          ) : (
+            <p className="rounded-2xl bg-zinc-50 px-4 py-3 text-sm text-zinc-500">请输入口令后方可启用摄像头。</p>
+          )}
+          {(processing || cooldownActive) && (
+            <p className="text-xs text-zinc-500">扫码冷却中，待提示更新后继续下一位。</p>
+          )}
+          <div className="space-y-2">
+            <label className="text-sm text-zinc-600">或粘贴二维码原文</label>
+            <textarea
+              className="w-full rounded-2xl border border-zinc-200 px-4 py-3"
+              rows={3}
+              value={manualPayload}
+              onChange={(event) => setManualPayload(event.target.value)}
+              placeholder="支持扫码枪或第三方 App 粘贴的二维码字符串"
+            />
+            <button
+              type="button"
+              onClick={() => processPayload(manualPayload)}
+              className="w-full rounded-2xl bg-emerald-500 py-3 text-white"
+              disabled={processing || cooldownActive}
+            >
+              {processing ? "核验中..." : cooldownActive ? "冷却中..." : "提交核验"}
+            </button>
           </div>
-        ) : (
-          <p className="rounded-2xl bg-zinc-50 px-4 py-3 text-sm text-zinc-500">请输入口令后方可启用摄像头。</p>
-        )}
-        {(processing || cooldownActive) && (
-          <p className="text-xs text-zinc-500">扫码冷却中，待提示更新后继续下一位。</p>
-        )}
-        <div className="space-y-2">
-          <label className="text-sm text-zinc-600">或粘贴二维码原文</label>
-          <textarea
-            className="w-full rounded-2xl border border-zinc-200 px-4 py-3"
-            rows={3}
-            value={manualPayload}
-            onChange={(event) => setManualPayload(event.target.value)}
-            placeholder="支持扫码枪或第三方 App 粘贴的二维码字符串"
-          />
-          <button
-            type="button"
-            onClick={() => processPayload(manualPayload)}
-            className="w-full rounded-2xl bg-emerald-500 py-3 text-white"
-            disabled={processing || cooldownActive}
-          >
-            {processing ? "核验中..." : cooldownActive ? "冷却中..." : "提交核验"}
-          </button>
-        </div>
-        {statusBadge}
-        {scanState.ticket && <TicketSnapshot ticket={scanState.ticket} />}
-      </section>
+          {statusBadge}
+          {scanState.ticket && <TicketSnapshot ticket={scanState.ticket} />}
+        </section>
+      ) : (
+        <section className="rounded-3xl border border-dashed border-emerald-200 bg-white/70 p-6 text-center text-sm text-zinc-500 shadow-inner">
+          请先填写并保存现场参数，系统将根据已保存的闸口与检票员信息在核验记录中留痕。
+        </section>
+      )}
     </div>
   );
 }
@@ -324,7 +392,7 @@ function TicketSnapshot({ ticket }: { ticket: TicketPayload }) {
           <dd className="font-medium text-zinc-900">{ticket.studentName}</dd>
         </div>
         <div>
-          <dt className="text-xs text-zinc-400">学号</dt>
+          <dt className="text-xs text-zinc-400">学号/工号</dt>
           <dd className="font-medium text-zinc-900">{ticket.studentNumber}</dd>
         </div>
         <div>
@@ -342,6 +410,10 @@ function TicketSnapshot({ ticket }: { ticket: TicketPayload }) {
         <div>
           <dt className="text-xs text-zinc-400">闸口</dt>
           <dd>{ticket.checkedInGate ?? "-"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-zinc-400">检票员</dt>
+          <dd>{ticket.checkedInVerifier ?? "-"}</dd>
         </div>
       </dl>
     </div>

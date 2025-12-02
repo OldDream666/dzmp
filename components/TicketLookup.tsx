@@ -17,6 +17,7 @@ interface TicketResponse {
     updatedAt: string;
     checkedInAt: string | null;
     checkedInGate: string | null;
+    checkedInVerifier: string | null;
   };
   qrPayload: string;
   qrExpiresAt: string;
@@ -401,7 +402,7 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
               label="入场状态"
               value={
                 ticketInfo.checkedInAt
-                  ? `已于 ${formatDate(ticketInfo.checkedInAt)} 由 ${ticketInfo.checkedInGate ?? "未知闸口"} 核验`
+                  ? `已于 ${formatDate(ticketInfo.checkedInAt)} 由 ${ticketInfo.checkedInVerifier ?? "未知检票员"} 在 ${ticketInfo.checkedInGate ?? "未知闸口"} 核验`
                   : "尚未核验"
               }
             />

@@ -28,7 +28,8 @@ export async function ensureSchema() {
           issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           checked_in_at TIMESTAMPTZ,
-          checked_in_gate TEXT
+          checked_in_gate TEXT,
+          checked_in_verifier TEXT
         );
 
         ALTER TABLE tickets DROP COLUMN IF EXISTS seat;
@@ -41,6 +42,8 @@ export async function ensureSchema() {
 
         ALTER TABLE tickets
           ADD COLUMN IF NOT EXISTS ticket_code BIGINT UNIQUE;
+        ALTER TABLE tickets
+          ADD COLUMN IF NOT EXISTS checked_in_verifier TEXT;
 
         CREATE INDEX IF NOT EXISTS idx_tickets_ticket_code ON tickets(ticket_code);
 
@@ -51,6 +54,41 @@ export async function ensureSchema() {
         CREATE TABLE IF NOT EXISTS ticket_code_pool (
           code BIGINT PRIMARY KEY
         );
+
+        CREATE OR REPLACE FUNCTION recycle_ticket_code() RETURNS trigger AS $$
+        BEGIN
+          IF OLD.ticket_code IS NULL THEN
+            IF TG_OP = 'DELETE' THEN
+              RETURN OLD;
+            ELSE
+              RETURN NEW;
+            END IF;
+          END IF;
+
+          INSERT INTO ticket_code_pool(code)
+          VALUES (OLD.ticket_code)
+          ON CONFLICT DO NOTHING;
+
+          IF TG_OP = 'DELETE' THEN
+            RETURN OLD;
+          ELSE
+            RETURN NEW;
+          END IF;
+        END;
+        $$ LANGUAGE plpgsql;
+
+        DROP TRIGGER IF EXISTS recycle_ticket_code_on_update ON tickets;
+        CREATE TRIGGER recycle_ticket_code_on_update
+          BEFORE UPDATE OF ticket_code ON tickets
+          FOR EACH ROW
+          WHEN (OLD.ticket_code IS DISTINCT FROM NEW.ticket_code)
+          EXECUTE FUNCTION recycle_ticket_code();
+
+        DROP TRIGGER IF EXISTS recycle_ticket_code_on_delete ON tickets;
+        CREATE TRIGGER recycle_ticket_code_on_delete
+          BEFORE DELETE ON tickets
+          FOR EACH ROW
+          EXECUTE FUNCTION recycle_ticket_code();
 
         CREATE TABLE IF NOT EXISTS checkins (
           id UUID PRIMARY KEY,

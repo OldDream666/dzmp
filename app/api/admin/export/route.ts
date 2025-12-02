@@ -26,6 +26,7 @@ export async function POST(request: NextRequest) {
       { header: "发放时间", key: "issuedAt", width: 22 },
       { header: "核验时间", key: "checkedInAt", width: 22 },
       { header: "核验闸口", key: "checkedInGate", width: 16 },
+      { header: "检票员", key: "checkedInVerifier", width: 16 },
     ];
 
     tickets.forEach((ticket) => {
@@ -38,6 +39,7 @@ export async function POST(request: NextRequest) {
         issuedAt: ticket.issuedAt,
         checkedInAt: ticket.checkedInAt ?? "-",
         checkedInGate: ticket.checkedInGate ?? "-",
+        checkedInVerifier: ticket.checkedInVerifier ?? "-",
       });
     });
 
