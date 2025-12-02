@@ -1,0 +1,440 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import QRCode from "react-qr-code";
+
+const STORAGE_KEY = "dzmp-ticket-profile";
+
+interface TicketResponse {
+  ticket: {
+    id: string;
+    studentName: string;
+    studentNumber: string;
+    ticketCode: string | null;
+    status: "issued" | "revoked" | "checked_in";
+    issuedAt: string;
+    updatedAt: string;
+    checkedInAt: string | null;
+    checkedInGate: string | null;
+  };
+  qrPayload: string;
+  qrExpiresAt: string;
+}
+
+export function TicketLookup() {
+  const [formValues, setFormValues] = useState({ name: "", studentNumber: "" });
+  const [state, setState] = useState<{ loading: boolean; error: string | null; ticket: TicketResponse | null }>(
+    { loading: false, error: null, ticket: null }
+  );
+  const [refreshing, setRefreshing] = useState(false);
+  const [isModalOpen, setModalOpen] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed?.name && parsed?.studentNumber) {
+          setFormValues({ name: parsed.name, studentNumber: parsed.studentNumber });
+        }
+      }
+    } catch (error) {
+      console.warn("failed to restore form", error);
+    }
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(formValues));
+  }, [formValues]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (!isModalOpen) return;
+    const original = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = original;
+    };
+  }, [isModalOpen]);
+
+  const clearRefreshTimer = useCallback(() => {
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => {
+    clearRefreshTimer();
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, [clearRefreshTimer]);
+
+  const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = event.target;
+    setFormValues((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await lookup();
+  };
+
+  const lookup = useCallback(async () => {
+    setState((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const response = await fetch("/api/tickets/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(formValues),
+      });
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.message ?? "查询失败");
+      }
+
+      const data: TicketResponse = await response.json();
+      setState({ loading: false, error: null, ticket: data });
+      setModalOpen(true);
+    } catch (error) {
+      setState({ loading: false, error: (error as Error).message, ticket: null });
+      setModalOpen(false);
+    }
+  }, [formValues]);
+
+  const refreshQr = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!state.ticket) return;
+      if (!options?.silent) {
+        setRefreshing(true);
+        setState((prev) => ({ ...prev, error: null }));
+      }
+      try {
+        const response = await fetch("/api/tickets/qr", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: state.ticket.ticket.studentName,
+            studentNumber: state.ticket.ticket.studentNumber,
+          }),
+        });
+
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.message ?? "刷新失败");
+        }
+        const data: TicketResponse = await response.json();
+        setState((prev) => ({ ...prev, ticket: data, loading: false, error: options?.silent ? prev.error : null }));
+      } catch (error) {
+        if (options?.silent) {
+          console.warn("auto refresh failed", error);
+        } else {
+          setState((prev) => ({ ...prev, error: (error as Error).message }));
+        }
+      } finally {
+        if (!options?.silent) {
+          setRefreshing(false);
+        }
+      }
+    },
+    [state.ticket]
+  );
+
+  const scheduleAutoRefresh = useCallback(
+    (expiresAt: string) => {
+      clearRefreshTimer();
+      const target = new Date(expiresAt).getTime();
+      if (Number.isNaN(target)) return;
+      const delay = Math.max(target - Date.now(), 0);
+      refreshTimerRef.current = setTimeout(() => {
+        refreshQr({ silent: true });
+      }, delay);
+    },
+    [clearRefreshTimer, refreshQr]
+  );
+
+  const qrExpiresAt = state.ticket?.qrExpiresAt;
+
+  useEffect(() => {
+    if (qrExpiresAt) {
+      scheduleAutoRefresh(qrExpiresAt);
+    } else {
+      clearRefreshTimer();
+    }
+  }, [qrExpiresAt, scheduleAutoRefresh, clearRefreshTimer]);
+
+  useEffect(() => {
+    if (!qrExpiresAt) {
+      setSecondsLeft(null);
+      return;
+    }
+    const compute = () => {
+      const diff = Math.max(0, Math.round((new Date(qrExpiresAt).getTime() - Date.now()) / 1000));
+      setSecondsLeft(diff);
+    };
+    compute();
+    const interval = setInterval(compute, 1000);
+    return () => clearInterval(interval);
+  }, [qrExpiresAt]);
+
+  const ticketIdentity = useMemo(() => state.ticket?.ticket && { name: state.ticket.ticket.studentName, studentNumber: state.ticket.ticket.studentNumber }, [state.ticket]);
+
+  const startPolling = useCallback(() => {
+    if (!ticketIdentity) return;
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+    }
+    pollTimerRef.current = setInterval(async () => {
+      try {
+        const response = await fetch("/api/tickets/lookup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: ticketIdentity.name, studentNumber: ticketIdentity.studentNumber }),
+        });
+        if (!response.ok) {
+          return;
+        }
+        const data: TicketResponse = await response.json();
+        setState((prev) => {
+          if (!prev.ticket) {
+            return prev;
+          }
+          const prevTicket = prev.ticket.ticket;
+          const nextTicket = data.ticket;
+          const hasChange =
+            prevTicket.status !== nextTicket.status ||
+            prevTicket.checkedInAt !== nextTicket.checkedInAt ||
+            prevTicket.updatedAt !== nextTicket.updatedAt;
+          if (!hasChange) {
+            return prev;
+          }
+          return { ...prev, ticket: data };
+        });
+      } catch (error) {
+        console.warn("poll failed", error);
+      }
+    }, 1000);
+  }, [ticketIdentity]);
+
+  useEffect(() => {
+    if (isModalOpen && state.ticket && !state.ticket.ticket.checkedInAt) {
+      startPolling();
+    } else if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, [isModalOpen, state.ticket, state.ticket?.ticket.id, state.ticket?.ticket.checkedInAt, startPolling]);
+
+  const ticketInfo = useMemo(() => state.ticket?.ticket, [state.ticket]);
+
+  return (
+    <div className="w-full space-y-6">
+      <form onSubmit={submit} className="grid gap-4 rounded-2xl border border-zinc-200/80 bg-white/80 p-6 shadow-sm backdrop-blur">
+        <div className="space-y-1">
+          <label className="text-sm font-medium text-zinc-600" htmlFor="name">
+            姓名
+          </label>
+          <input
+            required
+            id="name"
+            name="name"
+            value={formValues.name}
+            onChange={handleChange}
+            className="w-full rounded-xl border border-zinc-200 px-4 py-3 text-base shadow-inner focus:border-indigo-500 focus:outline-none"
+            placeholder="请输入姓名"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-sm font-medium text-zinc-600" htmlFor="studentNumber">
+            学号
+          </label>
+          <input
+            required
+            id="studentNumber"
+            name="studentNumber"
+            value={formValues.studentNumber}
+            onChange={handleChange}
+            className="w-full rounded-xl border border-zinc-200 px-4 py-3 text-base shadow-inner focus:border-indigo-500 focus:outline-none"
+            placeholder="请输入学号"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={state.loading}
+          className="flex items-center justify-center rounded-xl bg-indigo-600 py-3 text-base font-semibold text-white shadow-lg shadow-indigo-500/30 transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-indigo-300"
+        >
+          {state.loading ? "查询中..." : "查看我的电子门票"}
+        </button>
+        {state.error && <p className="text-sm text-red-500">{state.error}</p>}
+        <p className="text-xs text-zinc-500">
+          温馨提示：数据用于领取晚会门票使用。提交姓名与学号信息即视为确认遵守活动规则。
+        </p>
+      </form>
+
+      {ticketInfo && (
+        <div className="flex items-center justify-between rounded-2xl border border-indigo-50 bg-white/70 px-4 py-3 text-sm text-zinc-600">
+          <span>已找到电子门票，可随时打开弹窗查看二维码。</span>
+          <button className="rounded-full bg-indigo-600 px-4 py-2 text-sm font-semibold text-white" onClick={() => setModalOpen(true)}>
+            打开门票
+          </button>
+        </div>
+      )}
+
+      {state.ticket && (
+        <TicketModal
+          open={isModalOpen}
+          onClose={() => setModalOpen(false)}
+          data={state.ticket}
+          secondsLeft={secondsLeft}
+          onRefresh={() => refreshQr()}
+          refreshing={refreshing}
+        />
+      )}
+    </div>
+  );
+}
+
+interface TicketModalProps {
+  open: boolean;
+  onClose: () => void;
+  data: TicketResponse;
+  secondsLeft: number | null;
+  onRefresh: () => void;
+  refreshing: boolean;
+}
+
+function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }: TicketModalProps) {
+  if (!open) return null;
+  const ticketInfo = data.ticket;
+  const displayCode = ticketInfo.ticketCode ?? "待分配";
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 px-3 py-4 pt-[max(env(safe-area-inset-top),1rem)] pb-[max(env(safe-area-inset-bottom),1rem)] backdrop-blur-sm sm:px-6 sm:py-8"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-3xl rounded-3xl border border-indigo-100 bg-white/95 p-5 shadow-2xl sm:p-6"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs uppercase tracking-[0.3em] text-indigo-500">E-Ticket</p>
+            <h2 className="text-2xl font-semibold text-zinc-900">元旦晚会电子门票</h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-indigo-50 px-3 py-1 text-sm font-medium text-indigo-600">
+              {translateStatus(ticketInfo.status)}
+            </span>
+            <button
+              onClick={onClose}
+              className="rounded-full bg-zinc-100 px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-200"
+              type="button"
+            >
+              关闭
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-6 grid gap-3 sm:grid-cols-2">
+          <InfoItem label="姓名" value={ticketInfo.studentName} />
+          <InfoItem label="学号" value={ticketInfo.studentNumber} />
+          <InfoItem label="门票编号" value={displayCode} copyable={Boolean(ticketInfo.ticketCode)} />
+          <InfoItem label="票据 ID" value={ticketInfo.id} copyable />
+        </div>
+
+        <div className="mt-6 grid gap-5 lg:grid-cols-[260px_1fr]">
+          <div className="flex flex-col items-center gap-3 rounded-2xl border border-zinc-100 bg-zinc-50/80 p-4">
+            <QRCode value={data.qrPayload} size={180} style={{ width: "100%", height: "auto", maxWidth: 220 }} />
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={refreshing}
+              className="text-sm font-medium text-indigo-600 hover:text-indigo-500 disabled:text-zinc-400"
+            >
+              {refreshing ? "刷新中..." : "手动刷新二维码"}
+            </button>
+            <p className="text-center text-xs text-zinc-500">
+              二维码将在 {secondsLeft ?? "-"} 秒后自动刷新
+            </p>
+            <p className="text-center text-[11px] text-zinc-400">请在入场口向检票员出示该界面</p>
+          </div>
+          <div className="space-y-3 text-sm text-zinc-600">
+            <InfoLine label="发放时间" value={formatDate(ticketInfo.issuedAt)} />
+            <InfoLine label="最近更新" value={formatDate(ticketInfo.updatedAt)} />
+            <InfoLine
+              label="入场状态"
+              value={
+                ticketInfo.checkedInAt
+                  ? `已于 ${formatDate(ticketInfo.checkedInAt)} 由 ${ticketInfo.checkedInGate ?? "未知闸口"} 核验`
+                  : "尚未核验"
+              }
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InfoItem({ label, value, copyable }: { label: string; value: string; copyable?: boolean }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    if (!copyable) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (error) {
+      console.warn("copy failed", error);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-zinc-100 bg-zinc-50/70 px-4 py-3">
+      <p className="text-xs uppercase tracking-widest text-zinc-400">{label}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-lg font-medium text-zinc-900">{value}</p>
+        {copyable && (
+          <button onClick={handleCopy} className="text-xs text-indigo-600 hover:text-indigo-500" type="button">
+            {copied ? "已复制" : "复制"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function InfoLine({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col rounded-xl border border-zinc-100 bg-white/60 px-4 py-3 shadow-sm">
+      <span className="text-xs text-zinc-400">{label}</span>
+      <span className="text-sm font-medium text-zinc-800">{value}</span>
+    </div>
+  );
+}
+
+function translateStatus(status: TicketResponse["ticket"]["status"]) {
+  switch (status) {
+    case "issued":
+      return "已发放";
+    case "checked_in":
+      return "已核验";
+    case "revoked":
+      return "已撤销";
+    default:
+      return status;
+  }
+}
+
+function formatDate(value: string | null) {
+  if (!value) return "--";
+  const date = new Date(value);
+  return date.toLocaleString("zh-CN", { hour12: false });
+}

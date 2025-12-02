@@ -1,0 +1,323 @@
+import { randomUUID } from "crypto";
+import { dbQuery } from "@/lib/db";
+import { decodePayload, generateQrSecret, QR_MAX_AGE_MS, signQrPayload, verifyQrPayload } from "@/lib/qr";
+
+export type TicketStatus = "issued" | "revoked" | "checked_in";
+
+export interface TicketRecord {
+  id: string;
+  student_name: string;
+  student_number: string;
+  status: TicketStatus;
+  qr_secret: string;
+  issued_by: string | null;
+  issued_at: Date;
+  updated_at: Date;
+  checked_in_at: Date | null;
+  checked_in_gate: string | null;
+  ticket_code: number | null;
+}
+
+export interface PublicTicket {
+  id: string;
+  studentName: string;
+  studentNumber: string;
+  status: TicketStatus;
+  ticketCode: string | null;
+  issuedBy: string | null;
+  issuedAt: string;
+  updatedAt: string;
+  checkedInAt: string | null;
+  checkedInGate: string | null;
+}
+
+export interface TicketWithQrPayload {
+  ticket: PublicTicket;
+  qrPayload: string;
+  qrExpiresAt: string;
+}
+
+function mapTicket(record: TicketRecord): PublicTicket {
+  return {
+    id: record.id,
+    studentName: record.student_name,
+    studentNumber: record.student_number,
+    status: record.status,
+    ticketCode: record.ticket_code ? record.ticket_code.toString() : null,
+    issuedBy: record.issued_by,
+    issuedAt: record.issued_at.toISOString(),
+    updatedAt: record.updated_at.toISOString(),
+    checkedInAt: record.checked_in_at ? record.checked_in_at.toISOString() : null,
+    checkedInGate: record.checked_in_gate,
+  };
+}
+
+export interface IssueTicketInput {
+  studentName: string;
+  studentNumber: string;
+  issuedBy?: string | null;
+}
+
+async function allocateTicketCode() {
+  const recycled = await claimRecycledTicketCode();
+  if (recycled !== null) {
+    return recycled;
+  }
+  try {
+    const result = await dbQuery<{ ticket_code: string }>(
+      "SELECT nextval('ticket_code_seq')::bigint AS ticket_code"
+    );
+    const value = result.rows[0]?.ticket_code;
+    if (!value) {
+      throw new Error("门票编号已分配完毕");
+    }
+    return Number(value);
+  } catch (error) {
+    if ((error as Error).message.includes("reached MAXVALUE")) {
+      throw new Error("门票编号已用尽，请联系管理员扩容");
+    }
+    throw error;
+  }
+}
+
+async function claimRecycledTicketCode() {
+  const result = await dbQuery<{ code: number }>(
+    `
+      WITH candidate AS (
+        SELECT code FROM ticket_code_pool ORDER BY code LIMIT 1
+      )
+      DELETE FROM ticket_code_pool
+      WHERE code IN (SELECT code FROM candidate)
+      RETURNING code
+    `
+  );
+  return result.rows[0]?.code ?? null;
+}
+
+function buildTicketResponse(record: TicketRecord): TicketWithQrPayload {
+  return {
+    ticket: mapTicket(record),
+    qrPayload: signQrPayload(record.id, record.qr_secret),
+    qrExpiresAt: new Date(Date.now() + QR_MAX_AGE_MS).toISOString(),
+  };
+}
+
+export async function issueTicket(input: IssueTicketInput): Promise<TicketWithQrPayload> {
+  const normalizedName = input.studentName.trim();
+  const normalizedNumber = input.studentNumber.trim();
+  const issuedBy = input.issuedBy?.trim() || null;
+
+  const existing = await dbQuery<TicketRecord>(
+    `SELECT * FROM tickets WHERE student_number = $1 LIMIT 1`,
+    [normalizedNumber]
+  );
+
+  const existingRecord = existing.rows[0];
+  if (existingRecord) {
+    const newSecret = generateQrSecret();
+    const updated = await dbQuery<TicketRecord>(
+      `
+        UPDATE tickets
+        SET student_name = $1,
+            issued_by = $2,
+            status = 'issued',
+            qr_secret = $3,
+            updated_at = NOW(),
+            checked_in_at = NULL,
+            checked_in_gate = NULL
+        WHERE student_number = $4
+        RETURNING *
+      `,
+      [normalizedName, issuedBy, newSecret, normalizedNumber]
+    );
+    return buildTicketResponse(updated.rows[0]);
+  }
+
+  const qrSecret = generateQrSecret();
+  const ticketCode = await allocateTicketCode();
+  const inserted = await dbQuery<TicketRecord>(
+    `
+      INSERT INTO tickets (id, student_name, student_number, status, qr_secret, issued_by, ticket_code)
+      VALUES ($1, $2, $3, 'issued', $4, $5, $6)
+      RETURNING *
+    `,
+    [randomUUID(), normalizedName, normalizedNumber, qrSecret, issuedBy, ticketCode]
+  );
+
+  return buildTicketResponse(inserted.rows[0]);
+}
+
+export async function deleteTicket(ticketId: string) {
+  await dbQuery(`DELETE FROM checkins WHERE ticket_id = $1`, [ticketId]);
+  const result = await dbQuery<TicketRecord>(`DELETE FROM tickets WHERE id = $1 RETURNING *`, [ticketId]);
+  const record = result.rows[0];
+  if (record?.ticket_code) {
+    await dbQuery(`INSERT INTO ticket_code_pool(code) VALUES ($1) ON CONFLICT DO NOTHING`, [record.ticket_code]);
+  }
+  return record ? mapTicket(record) : null;
+}
+
+export async function getTicketByStudent(studentName: string, studentNumber: string): Promise<TicketWithQrPayload | null> {
+  const result = await dbQuery<TicketRecord>(
+    `
+    SELECT * FROM tickets
+    WHERE LOWER(student_name) = LOWER($1)
+      AND student_number = $2
+      AND status <> 'revoked'
+    LIMIT 1
+  `,
+    [studentName.trim(), studentNumber.trim()]
+  );
+
+  const record = result.rows[0];
+  if (!record) {
+    return null;
+  }
+
+  return buildTicketResponse(record);
+}
+
+export async function getTicketById(ticketId: string) {
+  const result = await dbQuery<TicketRecord>(`SELECT * FROM tickets WHERE id = $1 LIMIT 1`, [ticketId]);
+  return result.rows[0] ?? null;
+}
+
+export interface CheckInResult {
+  ticket?: PublicTicket | null;
+  success: boolean;
+  reason?: string;
+}
+
+export async function checkInTicket(
+  encodedPayload: string,
+  gate: string,
+  verifier: string,
+  scannedPayloadRaw?: string
+): Promise<CheckInResult> {
+  const decoded = decodePayload(encodedPayload);
+  const ticket = await getTicketById(decoded.ticketId);
+
+  if (!ticket) {
+    await logFailedScan(null, encodedPayload, gate || null, verifier || null, "not_found");
+    return { success: false, reason: "未找到门票", ticket: null };
+  }
+
+  const { isValid, isFresh } = verifyQrPayload(encodedPayload, ticket.qr_secret);
+  if (!isValid) {
+    await logFailedScan(ticket.id, encodedPayload, gate || null, verifier || null, "invalid_signature");
+    return { success: false, reason: "QR 签名无效", ticket: mapTicket(ticket) };
+  }
+
+  if (!isFresh) {
+    await logFailedScan(ticket.id, encodedPayload, gate || null, verifier || null, "expired");
+    return { success: false, reason: "二维码已过期，请刷新", ticket: mapTicket(ticket) };
+  }
+
+  if (ticket.status === "revoked") {
+    await logFailedScan(ticket.id, encodedPayload, gate || null, verifier || null, "revoked");
+    return { success: false, reason: "门票已被撤销", ticket: mapTicket(ticket) };
+  }
+
+  if (ticket.checked_in_at) {
+    await logFailedScan(ticket.id, encodedPayload, gate || null, verifier || null, "already_checked_in");
+    return { success: false, reason: "门票已核销", ticket: mapTicket(ticket) };
+  }
+
+  const now = new Date();
+  await dbQuery(
+    `UPDATE tickets SET status = 'checked_in', checked_in_at = $2, checked_in_gate = $3, updated_at = $2 WHERE id = $1`,
+    [ticket.id, now, gate]
+  );
+
+  await dbQuery(
+    `INSERT INTO checkins (id, ticket_id, gate, verifier, scanned_payload, result) VALUES ($1, $2, $3, $4, $5, $6)`,
+    [randomUUID(), ticket.id, gate || null, verifier || null, scannedPayloadRaw ?? encodedPayload, "success"]
+  );
+
+  const updated = await getTicketById(ticket.id);
+  return { success: true, ticket: mapTicket(updated!) };
+}
+
+export async function logFailedScan(ticketId: string | null, encodedPayload: string, gate: string | null, verifier: string | null, reason: string) {
+  await dbQuery(
+    `INSERT INTO checkins (id, ticket_id, gate, verifier, scanned_payload, result) VALUES ($1, $2, $3, $4, $5, $6)`,
+    [randomUUID(), ticketId, gate, verifier, encodedPayload, reason]
+  );
+}
+
+export interface TicketFilterOptions {
+  search?: string;
+  limit?: number;
+  page?: number;
+}
+export interface TicketListResult {
+  tickets: PublicTicket[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export async function listTickets(options: TicketFilterOptions = {}): Promise<TicketListResult> {
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+  const requestedPage = Math.max(options.page ?? 1, 1);
+  const search = options.search?.trim();
+  const searchTerm = search ? `%${search}%` : null;
+
+  const countResult = await dbQuery<{ count: string }>(
+    `
+    SELECT COUNT(*)
+    FROM tickets
+    WHERE ($1::text IS NULL OR student_number ILIKE $1 OR student_name ILIKE $1)
+  `,
+    [searchTerm]
+  );
+
+  const total = Number(countResult.rows[0]?.count ?? 0);
+  const totalPages = total === 0 ? 1 : Math.ceil(total / limit);
+  const safePage = Math.min(requestedPage, totalPages);
+  const offset = total === 0 ? 0 : (safePage - 1) * limit;
+
+  const records = await dbQuery<TicketRecord>(
+    `
+    SELECT * FROM tickets
+    WHERE ($1::text IS NULL OR student_number ILIKE $1 OR student_name ILIKE $1)
+    ORDER BY issued_at DESC
+    LIMIT $2 OFFSET $3
+  `,
+    [searchTerm, limit, offset]
+  );
+
+  return {
+    tickets: records.rows.map(mapTicket),
+    total,
+    page: total === 0 ? 1 : safePage,
+    pageSize: limit,
+  };
+}
+
+export async function getTicketsByIds(ticketIds: string[]): Promise<PublicTicket[]> {
+  if (!ticketIds.length) {
+    return [];
+  }
+  const result = await dbQuery<TicketRecord>(
+    `SELECT * FROM tickets WHERE id = ANY($1::uuid[])`,
+    [ticketIds]
+  );
+  const mapped = result.rows.map(mapTicket);
+  const mappedById = new Map(mapped.map((ticket) => [ticket.id, ticket]));
+  return ticketIds.map((id) => mappedById.get(id)).filter((ticket): ticket is PublicTicket => Boolean(ticket));
+}
+
+export async function getAllTickets(search?: string | null): Promise<PublicTicket[]> {
+  const normalized = search?.trim();
+  const searchTerm = normalized ? `%${normalized}%` : null;
+  const result = await dbQuery<TicketRecord>(
+    `
+    SELECT * FROM tickets
+    WHERE ($1::text IS NULL OR student_number ILIKE $1 OR student_name ILIKE $1)
+    ORDER BY issued_at DESC
+  `,
+    [searchTerm]
+  );
+  return result.rows.map(mapTicket);
+}

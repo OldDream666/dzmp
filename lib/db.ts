@@ -1,0 +1,92 @@
+import { Pool, PoolClient, QueryResultRow } from "pg";
+import { getServerEnv } from "@/lib/env";
+
+const { DATABASE_URL } = getServerEnv();
+
+const pool = new Pool({
+  connectionString: DATABASE_URL,
+  ssl: shouldUseSSL(DATABASE_URL) ? { rejectUnauthorized: false } : undefined,
+});
+
+let schemaReady: Promise<void> | null = null;
+
+function shouldUseSSL(url: string) {
+  return !url.includes("localhost") && !url.includes("127.0.0.1");
+}
+
+export async function ensureSchema() {
+  if (!schemaReady) {
+    schemaReady = pool
+      .query(`
+        CREATE TABLE IF NOT EXISTS tickets (
+          id UUID PRIMARY KEY,
+          student_name TEXT NOT NULL,
+          student_number TEXT NOT NULL UNIQUE,
+          status TEXT NOT NULL DEFAULT 'issued',
+          qr_secret TEXT NOT NULL,
+          issued_by TEXT,
+          issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          checked_in_at TIMESTAMPTZ,
+          checked_in_gate TEXT
+        );
+
+        ALTER TABLE tickets DROP COLUMN IF EXISTS seat;
+
+        CREATE SEQUENCE IF NOT EXISTS ticket_code_seq
+          START 20260000
+          MINVALUE 20260000
+          MAXVALUE 20269999
+          NO CYCLE;
+
+        ALTER TABLE tickets
+          ADD COLUMN IF NOT EXISTS ticket_code BIGINT UNIQUE;
+
+        CREATE INDEX IF NOT EXISTS idx_tickets_ticket_code ON tickets(ticket_code);
+
+        UPDATE tickets
+          SET ticket_code = nextval('ticket_code_seq')
+          WHERE ticket_code IS NULL;
+
+        CREATE TABLE IF NOT EXISTS ticket_code_pool (
+          code BIGINT PRIMARY KEY
+        );
+
+        CREATE TABLE IF NOT EXISTS checkins (
+          id UUID PRIMARY KEY,
+          ticket_id UUID NOT NULL REFERENCES tickets(id),
+          gate TEXT,
+          verifier TEXT,
+          scanned_payload TEXT,
+          result TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_tickets_student_number ON tickets(student_number);
+        CREATE INDEX IF NOT EXISTS idx_checkins_ticket_id ON checkins(ticket_id);
+      `)
+      .then(() => undefined);
+  }
+
+  return schemaReady;
+}
+
+export async function dbQuery<T extends QueryResultRow = QueryResultRow>(queryText: string, params: unknown[] = []) {
+  await ensureSchema();
+  return pool.query<T>(queryText, params);
+}
+
+export async function withTransaction<T>(handler: (client: PoolClient) => Promise<T>) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const value = await handler(client);
+    await client.query("COMMIT");
+    return value;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}

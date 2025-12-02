@@ -1,65 +1,56 @@
 import Image from "next/image";
+import { TicketLookup } from "@/components/TicketLookup";
 
 export default function Home() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="min-h-screen bg-gradient-to-b from-indigo-50 via-white to-white px-4 py-8 font-sans text-zinc-900 sm:px-6 sm:py-12">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-10">
+        <header className="rounded-3xl border border-white/70 bg-white/80 p-6 shadow-lg shadow-indigo-100 sm:p-8">
+          <p className="text-xs uppercase tracking-[0.3em] text-indigo-500">New Year Gala 2025</p>
+          <h1 className="mt-3 text-4xl font-bold tracking-tight text-zinc-900">马到成工，除旧迎新</h1>
+          <p className="mt-4 max-w-2xl text-lg text-zinc-600">
+            以“马到成工，除旧迎新”为主题的学院元旦晚会，将通过音乐、舞蹈、话剧与创意互动串联起 2025 年度的精彩瞬间，邀你与全校师生共迎跨年倒计时，见证新一年愿望开启。
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+          <ul className="mt-6 grid gap-3 text-sm text-zinc-600 sm:grid-cols-3">
+            <li className="rounded-2xl border border-zinc-100 bg-zinc-50/60 px-4 py-3">
+              <p className="text-xs text-zinc-400">活动时间</p>
+              <p className="text-base font-semibold text-zinc-900">2025/12/31 19:00</p>
+            </li>
+            <li className="rounded-2xl border border-zinc-100 bg-zinc-50/60 px-4 py-3">
+              <p className="text-xs text-zinc-400">入场区域</p>
+              <p className="text-base font-semibold text-zinc-900">学生活动中心演播厅</p>
+            </li>
+            <li className="rounded-2xl border border-zinc-100 bg-zinc-50/60 px-4 py-3">
+              <p className="text-xs text-zinc-400">咨询</p>
+              <p className="text-base font-semibold text-zinc-900">活动QQ群 · 18888888</p>
+            </li>
+          </ul>
+          <figure className="mt-6 space-y-3 rounded-2xl border border-dashed border-indigo-200 bg-white/70 p-6 text-center">
+            <div>
+              <p className="text-sm font-semibold text-indigo-600">晚会节目单</p>
+              <p className="mt-1 text-xs text-zinc-500">最新节目编排如下，具体以现场为准</p>
+            </div>
+            <a
+              href="/pic/节目单内页.png"
+              target="_blank"
+              rel="noreferrer"
+              className="relative mx-auto block aspect-video w-full max-w-3xl overflow-hidden rounded-2xl bg-indigo-50 ring-indigo-200 transition hover:ring-4"
+            >
+              <span className="sr-only">点击查看节目单大图</span>
+              <Image
+                src="/pic/节目单内页.png"
+                alt="元旦晚会节目单"
+                fill
+                sizes="(max-width: 768px) 100vw, 800px"
+                className="object-cover"
+                priority
+              />
+            </a>
+          </figure>
+        </header>
+
+        <TicketLookup />
+      </div>
+    </main>
   );
 }
