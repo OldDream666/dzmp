@@ -331,11 +331,11 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
         }}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex-1 min-w-0 space-y-3">
-            <div className="flex items-center justify-center gap-3 rounded-full border border-[#fef3c5]/70 bg-[#fef3c5]/15 px-4 py-2 shadow-[0_12px_30px_rgba(254,243,197,0.25)]">
+            <div className="flex items-center justify-center gap-3 rounded-full border border-[#7a0000]/70 bg-[#fef3c5]/15 px-4 py-2 shadow-[0_12px_30px_rgba(254,243,197,0.25)]">
               <Image
-                src="/pic/曲秋书院logo-横-fef3c5.png"
+                src="/pic/曲秋书院logo-横-7a0000.png"
                 alt="曲秋书院 Logo"
                 width={180}
                 height={52}
@@ -344,7 +344,7 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
               />
             </div>
           </div>
-          <div className="flex flex-shrink-0 items-center gap-2">
+          <div className="flex flex-shrink-0 items-center gap-2 self-center">
             <span
               className={`rounded-full px-3 py-1 text-sm font-medium ${
                 ticketInfo.status === "checked_in"

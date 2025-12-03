@@ -6,63 +6,82 @@ export default function Home() {
     <main
       className="min-h-screen px-4 py-8 font-sans text-zinc-900 sm:px-6 sm:py-12"
       style={{
-        backgroundImage: 'url("/pic/background.jpg")',
+        backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.4), rgba(255,255,255,0.7)), url("/pic/background.jpg")',
         backgroundSize: "cover",
         backgroundPosition: "center",
         backgroundAttachment: "fixed",
       }}
     >
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-10">
-        <header className="rounded-3xl border border-white/70 bg-white/80 p-6 shadow-lg shadow-indigo-100 sm:p-8">
-          <p className="text-xs uppercase tracking-[0.3em] text-[#9d0000]">New Year Gala 2026</p>
-          <h1
-            className="mt-3 text-4xl font-bold tracking-tight text-transparent"
-            style={{
-              color: "#000000",
-              textAlign: "center",
-            }}
-          >
-            马到成工，共赴新元
-          </h1>
-          <p className="mt-4 max-w-2xl text-lg text-zinc-600">
-            以“马到成工，共赴新元”为主题的元旦跨年晚会，将通过音乐、舞蹈、话剧与创意互动串联起 2025 年度的精彩瞬间，邀你与全校师生共迎跨年倒计时，见证新一年愿望开启。
-          </p>
-          <ul className="mt-6 grid gap-3 text-sm text-zinc-600 sm:grid-cols-3">
-            <li className="rounded-2xl border border-zinc-100 bg-zinc-50/60 px-4 py-3">
-              <p className="text-xs text-zinc-400">活动时间</p>
-              <p className="text-base font-semibold text-zinc-900">2025/12/31 19:00</p>
-            </li>
-            <li className="rounded-2xl border border-zinc-100 bg-zinc-50/60 px-4 py-3">
-              <p className="text-xs text-zinc-400">入场区域</p>
-              <p className="text-base font-semibold text-zinc-900">学生活动中心演播厅</p>
-            </li>
-            <li className="rounded-2xl border border-zinc-100 bg-zinc-50/60 px-4 py-3">
-              <p className="text-xs text-zinc-400">咨询</p>
-              <p className="text-base font-semibold text-zinc-900">活动QQ群 · 18888888</p>
-            </li>
-          </ul>
-          <figure className="mt-6 space-y-3 rounded-2xl border border-dashed border-indigo-200 bg-white/70 p-6 text-center">
-            <div>
-              <p className="text-sm font-semibold text-[#9d0000]">晚会节目单</p>
-              <p className="mt-1 text-xs text-zinc-500">最新节目编排如下，具体以现场为准</p>
+        <header className="relative overflow-hidden rounded-[32px] border border-white/60 bg-white/60 p-6 shadow-[0_25px_60px_rgba(157,0,0,0.15)] backdrop-blur">
+          <div className="absolute inset-0 bg-gradient-to-br from-white/70 via-white/30 to-transparent" aria-hidden />
+          <div className="relative space-y-6">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-3 rounded-full border border-[#fef3c5]/60 bg-[#fff6db]/70 px-4 py-2 text-sm font-semibold text-[#a24646]">
+                <Image src="/pic/曲秋书院logo-横-7a0000.png" alt="曲秋书院" width={120} height={36} className="h-8 w-auto" priority />
+                <span className="text-xs uppercase tracking-[0.4em] text-[#9d0000]">2026 元旦·跨年晚会</span>
+              </div>
             </div>
-            <a
-              href="/pic/节目单内页.png"
-              target="_blank"
-              rel="noreferrer"
-              className="relative mx-auto block aspect-video w-full max-w-3xl overflow-hidden rounded-2xl bg-indigo-50 ring-indigo-200 transition hover:ring-4"
-            >
-              <span className="sr-only">点击查看节目单大图</span>
-              <Image
-                src="/pic/节目单内页.png"
-                alt="元旦晚会节目单"
-                fill
-                sizes="(max-width: 768px) 100vw, 800px"
-                className="object-cover"
-                priority
-              />
-            </a>
-          </figure>
+
+            <div className="space-y-4 text-center sm:text-left">
+              <h1 className="text-4xl font-bold leading-tight text-[#7a0000] sm:text-5xl">马到成工，共赴新元</h1>
+              <p className="text-base text-zinc-600 sm:text-lg">
+                以“马到成工，共赴新元”为主题的元旦跨年晚会，将通过音乐、舞蹈、话剧与创意互动串联起 2025 年度的精彩瞬间，邀你与全校师生共迎跨年倒计时，见证新一年愿望开启。
+              </p>
+            </div>
+
+            <ul className="grid gap-4 text-sm text-zinc-600 sm:grid-cols-3">
+              {[
+                { label: "活动时间", value: "2025/12/31 19:00" },
+                { label: "入场区域", value: "学生活动中心演播厅" },
+                { label: "咨询", value: "活动QQ群 · 18888888" },
+              ].map((item) => (
+                <li key={item.label} className="rounded-2xl border border-white/50 bg-white/70 px-4 py-4 shadow-inner shadow-white/40">
+                  <p className="text-xs font-semibold text-[#8c0000]/80">{item.label}</p>
+                  <p className="mt-1 text-lg font-semibold text-zinc-900">{item.value}</p>
+                </li>
+              ))}
+            </ul>
+
+            <div className="grid gap-4 sm:grid-cols-[1.1fr_0.9fr]">
+              <figure className="space-y-3 rounded-2xl border border-dashed border-[#9d0000]/30 bg-white/80 p-6">
+                <div>
+                  <p className="text-sm font-semibold text-[#9d0000]">晚会节目单</p>
+                  <p className="mt-1 text-xs text-zinc-500">最新节目编排如下，具体以现场为准</p>
+                </div>
+                <a
+                  href="/pic/节目单内页.png"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="relative block aspect-video w-full overflow-hidden rounded-2xl bg-indigo-50 ring-indigo-200 transition hover:ring-4"
+                >
+                  <span className="sr-only">点击查看节目单大图</span>
+                  <Image
+                    src="/pic/节目单内页.png"
+                    alt="元旦晚会节目单"
+                    fill
+                    sizes="(max-width: 768px) 100vw, 600px"
+                    className="object-cover"
+                    priority
+                  />
+                </a>
+              </figure>
+
+              <div className="flex flex-col justify-between rounded-2xl border border-[#9d0000]/20 bg-gradient-to-br from-[#9d0000] to-[#c93333] p-5 text-white shadow-lg">
+                <div className="space-y-2">
+                  <p className="text-sm uppercase tracking-[0.3em] text-white/70">提醒</p>
+                  <p className="text-2xl font-semibold">提前 20 分钟进场</p>
+                  <p className="text-sm text-white/80">请提前准备好电子门票，现场需完成门票核验。</p>
+                  <p className="text-sm text-white/80">抽奖活动将在已核验的观众中进行，务必完成门票核验！</p>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-3 text-sm">
+                  <span className="rounded-full border border-white/50 px-4 py-1">本人入场</span>
+                  <span className="rounded-full border border-white/50 px-4 py-1">禁止倒卖</span>
+                  <span className="rounded-full border border-white/50 px-4 py-1">文明观演</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </header>
 
         <TicketLookup />
