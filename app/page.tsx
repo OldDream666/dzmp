@@ -4,9 +4,9 @@ import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { TicketLookup } from "@/components/TicketLookup";
 
-const BACKGROUND_URL = "https://youke1.picui.cn/s1/2025/12/03/692fbd02cbf54.jpg";
-const LOGO_URL = "https://youke1.picui.cn/s1/2025/12/03/692fbd02f2c71.png";
-const PROGRAM_URL = "https://youke1.picui.cn/s1/2025/12/03/692fbd096a9db.png";
+const BACKGROUND_URL = "/pic/background.jpg";
+const LOGO_URL = "/pic/曲秋书院logo-横-7a0000.png";
+const PROGRAM_URL = "/pic/节目单内页.png";
 
 const HERO_ASSETS = [BACKGROUND_URL, LOGO_URL, PROGRAM_URL] as const;
 

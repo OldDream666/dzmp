@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 
 const TICKET_CACHE_KEY = "dzmp-ticket-cache";
-const BRAND_LOGO_URL = "https://youke1.picui.cn/s1/2025/12/03/692fbd02f2c71.png";
-const MODAL_BACKGROUND_URL = "https://youke1.picui.cn/s1/2025/12/03/692fbd02cbf54.jpg";
+const BRAND_LOGO_URL = "/pic/曲秋书院logo-横-7a0000.png";
+const MODAL_BACKGROUND_URL = "/pic/background.jpg";
 
 interface TicketResponse {
   ticket: {
