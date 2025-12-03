@@ -5,12 +5,12 @@ import "./globals.css";
 const miSans = localFont({
   src: [
     {
-      path: "../public/fonts/MiSansVF.ttf",
+      path: "../public/fonts/MiSansVF.woff2",
       weight: "100 900",
       style: "normal",
     },
     {
-      path: "../public/fonts/MiSans-Regular.ttf",
+      path: "../public/fonts/MiSans-Regular.woff2",
       weight: "400",
       style: "normal",
     },

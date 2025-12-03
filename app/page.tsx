@@ -87,14 +87,13 @@ export default function Home() {
   return (
     <>
       <main
-      className={`min-h-screen bg-fixed px-4 py-8 font-sans text-zinc-900 transition-opacity duration-500 sm:px-6 sm:py-12 ${
+      className={`min-h-screen bg-scroll px-4 py-8 font-sans text-zinc-900 transition-opacity duration-500 sm:px-6 sm:py-12 md:bg-fixed ${
         isReady ? "opacity-100" : "opacity-0"
       } ${isReady ? "" : "pointer-events-none"}`}
       style={{
         backgroundImage: `linear-gradient(180deg, rgba(255,255,255,0.4), rgba(255,255,255,0.7)), url("${BACKGROUND_URL}")`,
         backgroundSize: "cover",
         backgroundPosition: "center",
-        backgroundAttachment: "fixed",
       }}
       aria-busy={!isReady}
     >
