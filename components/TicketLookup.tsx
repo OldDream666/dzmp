@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 
 const TICKET_CACHE_KEY = "dzmp-ticket-cache";
+const BRAND_LOGO_URL = "https://youke1.picui.cn/s1/2025/12/03/692fbd02f2c71.png";
+const MODAL_BACKGROUND_URL = "https://youke1.picui.cn/s1/2025/12/03/692fbd02cbf54.jpg";
 
 interface TicketResponse {
   ticket: {
@@ -325,7 +327,7 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
       <div
         className="relative w-full max-w-3xl rounded-[32px] border border-white/40 bg-white/30 p-5 shadow-2xl backdrop-blur-lg transition-all duration-300 ease-out sm:bg-white/20 sm:p-6 sm:shadow-[0_30px_90px_rgba(157,0,0,0.35)] sm:backdrop-blur-xl"
         style={{
-          backgroundImage: 'linear-gradient(135deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.15)), url("/pic/background.jpg")',
+          backgroundImage: `linear-gradient(135deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.15)), url("${MODAL_BACKGROUND_URL}")`,
           backgroundSize: "cover",
           backgroundPosition: "center",
         }}
@@ -335,7 +337,7 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
           <div className="flex-1 min-w-0 space-y-3">
             <div className="flex items-center justify-center gap-3 rounded-full border border-[#7a0000]/70 bg-[#fef3c5]/15 px-4 py-2 shadow-[0_12px_30px_rgba(254,243,197,0.25)]">
               <Image
-                src="/pic/曲秋书院logo-横-7a0000.png"
+                src={BRAND_LOGO_URL}
                 alt="曲秋书院 Logo"
                 width={180}
                 height={52}
