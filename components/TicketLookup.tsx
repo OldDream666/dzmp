@@ -1,9 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 
-const STORAGE_KEY = "dzmp-ticket-profile";
 const TICKET_CACHE_KEY = "dzmp-ticket-cache";
 
 interface TicketResponse {
@@ -36,13 +36,6 @@ export function TicketLookup() {
 
   useEffect(() => {
     try {
-      const stored = window.localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed?.name && parsed?.studentNumber) {
-          setFormValues({ name: parsed.name, studentNumber: parsed.studentNumber });
-        }
-      }
       const cachedTicket = window.localStorage.getItem(TICKET_CACHE_KEY);
       if (cachedTicket) {
         const parsedTicket = JSON.parse(cachedTicket) as TicketResponse;
@@ -51,13 +44,9 @@ export function TicketLookup() {
         }
       }
     } catch (error) {
-      console.warn("failed to restore form", error);
+      console.warn("failed to restore ticket", error);
     }
   }, []);
-
-  useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(formValues));
-  }, [formValues]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -247,6 +236,18 @@ export function TicketLookup() {
 
   return (
     <div className="w-full space-y-6">
+      {ticketInfo && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-indigo-50 bg-white/80 px-4 py-3 text-sm text-zinc-600 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-left leading-relaxed">已找到电子门票，可随时打开弹窗查看二维码。</span>
+          <button
+            className="w-full rounded-full bg-[#9d0000] px-4 py-2 text-sm font-semibold text-white shadow hover:bg-[#b30000] sm:w-auto sm:px-6"
+            onClick={() => setModalOpen(true)}
+          >
+            打开门票
+          </button>
+        </div>
+      )}
+
       <form onSubmit={submit} className="grid gap-4 rounded-2xl border border-zinc-200/80 bg-white/80 p-6 shadow-sm backdrop-blur">
         <div className="space-y-1">
           <label className="text-sm font-medium text-zinc-600" htmlFor="name">
@@ -289,18 +290,6 @@ export function TicketLookup() {
         </p>
       </form>
 
-      {ticketInfo && (
-        <div className="flex flex-col gap-3 rounded-2xl border border-indigo-50 bg-white/80 px-4 py-3 text-sm text-zinc-600 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-left leading-relaxed">已找到电子门票，可随时打开弹窗查看二维码。</span>
-          <button
-            className="w-full rounded-full bg-[#9d0000] px-4 py-2 text-sm font-semibold text-white shadow hover:bg-[#b30000] sm:w-auto sm:px-6"
-            onClick={() => setModalOpen(true)}
-          >
-            打开门票
-          </button>
-        </div>
-      )}
-
       {state.ticket && (
         <TicketModal
           open={isModalOpen}
@@ -330,22 +319,31 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
   const displayCode = ticketInfo.ticketCode ?? "待分配";
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 px-3 py-4 pt-[max(env(safe-area-inset-top),1rem)] pb-[max(env(safe-area-inset-bottom),1rem)] backdrop-blur-sm sm:px-6 sm:py-8"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 px-3 py-4 pt-[max(env(safe-area-inset-top),1rem)] pb-[max(env(safe-area-inset-bottom),1rem)] backdrop-blur-md sm:px-6 sm:py-8"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-3xl rounded-3xl border border-white/30 bg-white/85 p-5 shadow-2xl sm:p-6"
+        className="relative w-full max-w-3xl rounded-[32px] border border-white/40 bg-white/20 p-5 shadow-[0_30px_90px_rgba(157,0,0,0.35)] backdrop-blur-xl transition-all duration-300 ease-out sm:p-6"
         style={{
-          backgroundImage: 'linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.65)), url("/pic/background.jpg")',
+          backgroundImage: 'linear-gradient(135deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.15)), url("/pic/background.jpg")',
           backgroundSize: "cover",
           backgroundPosition: "center",
         }}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex-1 min-w-0">
-            <p className="text-xs uppercase tracking-[0.3em] text-[#9d0000]">E-Ticket</p>
-            <h2 className="mt-1 text-2xl font-semibold text-zinc-900">元旦晚会电子门票</h2>
+          <div className="flex-1 min-w-0 space-y-3">
+            <div className="inline-flex items-center gap-3 rounded-full border border-[#fef3c5]/70 bg-[#fef3c5]/15 px-4 py-2 shadow-[0_12px_30px_rgba(254,243,197,0.25)]">
+              <Image
+                src="/pic/曲秋书院logo-横-fef3c5.png"
+                alt="曲秋书院 Logo"
+                width={180}
+                height={52}
+                priority
+                className="h-10 w-auto"
+              />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.35em] text-[#fef3c5]/80">E-Ticket</span>
+            </div>
           </div>
           <div className="flex flex-shrink-0 items-center gap-2">
             <span
@@ -361,16 +359,16 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
             </span>
             <button
               onClick={onClose}
-              className="rounded-full bg-zinc-100 px-3 py-1 text-sm text-zinc-600 hover:bg-zinc-200 whitespace-nowrap"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/60 bg-white/80 text-lg font-semibold text-[#9d0000] shadow-sm transition hover:scale-105 hover:text-[#b30000]"
               type="button"
             >
-              关闭
+              ×
             </button>
           </div>
         </div>
-        <div className="mt-3 flex items-center gap-2 rounded-2xl bg-zinc-50 px-3 py-1 text-xs text-zinc-500 shadow-inner overflow-x-auto whitespace-nowrap">
+        <div className="mt-3 flex items-center gap-2 rounded-2xl border border-zinc-100 bg-white/60 px-3 py-1 text-xs text-zinc-500 shadow-inner overflow-x-auto whitespace-nowrap">
           <span className="font-semibold text-zinc-400">票据 ID</span>
-          <span className="font-mono text-zinc-700">{ticketInfo.id}</span>
+          <span className="font-sans text-zinc-700">{ticketInfo.id}</span>
         </div>
 
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
@@ -380,20 +378,22 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
         </div>
 
         <div className="mt-6 grid gap-5 lg:grid-cols-[260px_1fr]">
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-zinc-100 bg-zinc-50/80 p-4">
-            <QRCode value={data.qrPayload} size={180} style={{ width: "100%", height: "auto", maxWidth: 220 }} />
+          <div className="flex flex-col items-center gap-4 rounded-2xl border border-white/40 bg-gradient-to-br from-white/70 via-white/40 to-white/60 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+            <div className="rounded-2xl border border-white/70 bg-white/90 p-3 shadow-[0_18px_40px_rgba(0,0,0,0.15)]">
+              <QRCode value={data.qrPayload} size={180} bgColor="transparent" style={{ width: "100%", height: "auto", maxWidth: 220 }} />
+            </div>
             <button
               type="button"
               onClick={onRefresh}
               disabled={refreshing}
-              className="text-sm font-medium text-[#9d0000] hover:text-[#b30000] disabled:text-zinc-400"
+              className="rounded-full border border-[#9d0000]/30 px-5 py-2 text-sm font-semibold text-[#9d0000] transition hover:bg-[#9d0000] hover:text-white disabled:border-zinc-200 disabled:text-zinc-400"
             >
               {refreshing ? "刷新中..." : "手动刷新二维码"}
             </button>
-            <p className="text-center text-xs text-zinc-500">
+            <p className="text-center text-xs font-medium text-[#8c0000]/80">
               二维码将在 {secondsLeft ?? "-"} 秒后自动刷新
             </p>
-            <p className="text-center text-[11px] text-zinc-400">请在入场口向检票员出示该界面</p>
+            <p className="text-center text-[11px] font-medium text-[#8c0000]/70">请在入场口向检票员出示该界面</p>
           </div>
           <div className="space-y-3 text-sm text-zinc-600">
             <InfoLine label="发放时间" value={formatDate(ticketInfo.issuedAt)} />
@@ -416,7 +416,7 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
 function InfoItem({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-2xl border border-zinc-100 bg-zinc-50/70 px-4 py-3">
-      <p className="text-xs uppercase tracking-widest text-zinc-400">{label}</p>
+      <p className="text-xs uppercase tracking-widest text-[#8c0000]/80">{label}</p>
       <p className="text-lg font-medium text-zinc-900">{value}</p>
     </div>
   );
@@ -425,7 +425,7 @@ function InfoItem({ label, value }: { label: string; value: string }) {
 function InfoLine({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col rounded-xl border border-zinc-100 bg-white/60 px-4 py-3 shadow-sm">
-      <span className="text-xs text-zinc-400">{label}</span>
+      <span className="text-xs font-semibold text-[#8c0000]/80">{label}</span>
       <span className="text-sm font-medium text-zinc-800">{value}</span>
     </div>
   );
