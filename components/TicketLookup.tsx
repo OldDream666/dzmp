@@ -248,7 +248,7 @@ export function TicketLookup() {
         </div>
       )}
 
-      <form onSubmit={submit} className="grid gap-4 rounded-2xl border border-zinc-200/80 bg-white/80 p-6 shadow-sm backdrop-blur">
+      <form onSubmit={submit} className="grid gap-4 rounded-2xl border border-zinc-200/80 bg-white/90 p-6 shadow-sm backdrop-blur-none sm:bg-white/80 sm:backdrop-blur">
         <div className="space-y-1">
           <label className="text-sm font-medium text-zinc-600" htmlFor="name">
             姓名
@@ -319,11 +319,11 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
   const displayCode = ticketInfo.ticketCode ?? "待分配";
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 px-3 py-4 pt-[max(env(safe-area-inset-top),1rem)] pb-[max(env(safe-area-inset-bottom),1rem)] backdrop-blur-md sm:px-6 sm:py-8"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/35 px-3 py-4 pt-[max(env(safe-area-inset-top),1rem)] pb-[max(env(safe-area-inset-bottom),1rem)] backdrop-blur-sm sm:bg-black/45 sm:px-6 sm:py-8 sm:backdrop-blur-md"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-3xl rounded-[32px] border border-white/40 bg-white/20 p-5 shadow-[0_30px_90px_rgba(157,0,0,0.35)] backdrop-blur-xl transition-all duration-300 ease-out sm:p-6"
+        className="relative w-full max-w-3xl rounded-[32px] border border-white/40 bg-white/30 p-5 shadow-2xl backdrop-blur-lg transition-all duration-300 ease-out sm:bg-white/20 sm:p-6 sm:shadow-[0_30px_90px_rgba(157,0,0,0.35)] sm:backdrop-blur-xl"
         style={{
           backgroundImage: 'linear-gradient(135deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.15)), url("/pic/background.jpg")',
           backgroundSize: "cover",
@@ -377,8 +377,8 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
         </div>
 
         <div className="mt-6 grid gap-5 lg:grid-cols-[260px_1fr]">
-          <div className="flex flex-col items-center gap-4 rounded-2xl border border-white/40 bg-gradient-to-br from-white/70 via-white/40 to-white/60 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
-            <div className="rounded-2xl border border-white/70 bg-white/90 p-3 shadow-[0_18px_40px_rgba(0,0,0,0.15)]">
+          <div className="flex flex-col items-center gap-4 rounded-2xl border border-white/40 bg-gradient-to-br from-white/80 via-white/50 to-white/70 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+            <div className="rounded-2xl border border-white/70 bg-white p-3 shadow-xl sm:shadow-[0_18px_40px_rgba(0,0,0,0.15)]">
               <QRCode value={data.qrPayload} size={180} bgColor="transparent" style={{ width: "100%", height: "auto", maxWidth: 220 }} />
             </div>
             <button

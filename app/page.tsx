@@ -4,22 +4,21 @@ import { TicketLookup } from "@/components/TicketLookup";
 export default function Home() {
   return (
     <main
-      className="min-h-screen px-4 py-8 font-sans text-zinc-900 sm:px-6 sm:py-12"
+      className="min-h-screen bg-scroll px-4 py-8 font-sans text-zinc-900 sm:px-6 sm:py-12 md:bg-fixed"
       style={{
         backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.4), rgba(255,255,255,0.7)), url("/pic/background.jpg")',
         backgroundSize: "cover",
         backgroundPosition: "center",
-        backgroundAttachment: "fixed",
       }}
     >
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-10">
-        <header className="relative overflow-hidden rounded-[32px] border border-white/60 bg-white/60 p-6 shadow-[0_25px_60px_rgba(157,0,0,0.15)] backdrop-blur">
+        <header className="relative overflow-hidden rounded-[32px] border border-white/60 bg-white/70 p-6 shadow-none backdrop-blur-sm sm:bg-white/60 sm:shadow-[0_25px_60px_rgba(157,0,0,0.15)] sm:backdrop-blur">
           <div className="absolute inset-0 bg-gradient-to-br from-white/70 via-white/30 to-transparent" aria-hidden />
           <div className="relative space-y-6">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center justify-center gap-3 sm:justify-start">
               <div className="flex items-center gap-3 rounded-full border border-[#fef3c5]/60 bg-[#fff6db]/70 px-4 py-2 text-sm font-semibold text-[#a24646]">
                 <Image src="/pic/曲秋书院logo-横-7a0000.png" alt="曲秋书院" width={120} height={36} className="h-8 w-auto" priority />
-                <span className="text-xs uppercase tracking-[0.4em] text-[#9d0000]">2026 元旦·跨年晚会</span>
+                <span className="text-xs uppercase tracking-[0.35em] text-[#9d0000]">2026 元旦·跨年晚会</span>
               </div>
             </div>
 
@@ -71,13 +70,17 @@ export default function Home() {
                 <div className="space-y-2">
                   <p className="text-sm uppercase tracking-[0.3em] text-white/70">提醒</p>
                   <p className="text-2xl font-semibold">提前 20 分钟进场</p>
-                  <p className="text-sm text-white/80">请提前准备好电子门票，现场需完成门票核验。</p>
-                  <p className="text-sm text-white/80">抽奖活动将在已核验的观众中进行，务必完成门票核验！</p>
+                  <p className="text-sm text-white/80">请提前准备好电子门票，现场需配合工作人员完成门票核验。</p>
+                  <p className="text-sm text-white/80">
+                    抽奖活动将在
+                    <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-600">已核验</span>
+                    的观众中进行，务必完成门票核验！
+                  </p>
                 </div>
-                <div className="mt-4 flex flex-wrap gap-3 text-sm">
-                  <span className="rounded-full border border-white/50 px-4 py-1">本人入场</span>
-                  <span className="rounded-full border border-white/50 px-4 py-1">禁止倒卖</span>
-                  <span className="rounded-full border border-white/50 px-4 py-1">文明观演</span>
+                <div className="mt-4 grid gap-2 text-sm sm:flex sm:flex-wrap sm:gap-3">
+                  <span className="rounded-full border border-white/50 px-4 py-1 text-center sm:w-auto">本人入场</span>
+                  <span className="rounded-full border border-white/50 px-4 py-1 text-center sm:w-auto">禁止倒卖</span>
+                  <span className="rounded-full border border-white/50 px-4 py-1 text-center sm:w-auto">文明观演</span>
                 </div>
               </div>
             </div>
