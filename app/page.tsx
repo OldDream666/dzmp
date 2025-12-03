@@ -4,26 +4,34 @@ import { TicketLookup } from "@/components/TicketLookup";
 export default function Home() {
   return (
     <main
-      className="min-h-screen bg-scroll px-4 py-8 font-sans text-zinc-900 sm:px-6 sm:py-12 md:bg-fixed"
+      className="relative min-h-screen overflow-hidden bg-scroll px-4 py-8 font-sans text-zinc-900 sm:px-6 sm:py-12"
       style={{
-        backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.4), rgba(255,255,255,0.7)), url("/pic/background.jpg")',
-        backgroundSize: "cover",
-        backgroundPosition: "center",
+        backgroundImage: "linear-gradient(180deg, rgba(255,255,255,0.4), rgba(255,255,255,0.85))",
       }}
     >
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-10">
+      <Image
+        src="/pic/background.jpg"
+        alt=""
+        fill
+        priority={false}
+        loading="lazy"
+        aria-hidden
+        sizes="100vw"
+        className="pointer-events-none object-cover opacity-70"
+      />
+      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-10">
         <header className="relative overflow-hidden rounded-[32px] border border-white/60 bg-white/70 p-6 shadow-none backdrop-blur-sm sm:bg-white/60 sm:shadow-[0_25px_60px_rgba(157,0,0,0.15)] sm:backdrop-blur">
           <div className="absolute inset-0 bg-gradient-to-br from-white/70 via-white/30 to-transparent" aria-hidden />
           <div className="relative space-y-6">
             <div className="flex flex-wrap items-center justify-center gap-3 sm:justify-start">
               <div className="flex items-center gap-3 rounded-full border border-[#fef3c5]/60 bg-[#fff6db]/70 px-4 py-2 text-sm font-semibold text-[#a24646]">
-                <Image src="/pic/曲秋书院logo-横-7a0000.png" alt="曲秋书院" width={120} height={36} className="h-8 w-auto" priority />
-                <span className="text-xs uppercase tracking-[0.35em] text-[#9d0000]">2026 元旦·跨年晚会</span>
+                <Image src="/pic/曲秋书院logo-横-7a0000.png" alt="曲秋书院" width={120} height={36} className="h-8 w-auto" loading="lazy" />
+                <span className="text-xs uppercase tracking-[0.33em] text-[#9d0000]">2026 元旦·跨年晚会</span>
               </div>
             </div>
 
             <div className="space-y-4 text-center sm:text-left">
-              <h1 className="text-4xl font-bold leading-tight text-[#7a0000] sm:text-5xl">马到成工，共赴新元</h1>
+              <h1 className="text-[2.2rem] font-bold leading-tight text-[#7a0000] sm:text-[2.2rem]">马到成工，共赴新元</h1>
               <p className="text-base text-zinc-600 sm:text-lg">
                 以“马到成工，共赴新元”为主题的元旦跨年晚会，将通过音乐、舞蹈、话剧与创意互动串联起 2025 年度的精彩瞬间，邀你与全校师生共迎跨年倒计时，见证新一年愿望开启。
               </p>
@@ -61,7 +69,7 @@ export default function Home() {
                     fill
                     sizes="(max-width: 768px) 100vw, 600px"
                     className="object-cover"
-                    priority
+                    loading="lazy"
                   />
                 </a>
               </figure>
