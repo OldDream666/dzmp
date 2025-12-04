@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { issueTicket } from "@/lib/tickets";
-import { assertAdminToken } from "@/lib/auth";
+import { requireSessionRole } from "@/lib/auth";
 
 const schema = z.object({
   studentName: z.string().min(1, "姓名不能为空"),
@@ -11,7 +11,7 @@ const schema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    assertAdminToken(request);
+    requireSessionRole(request, "admin");
     const payload = schema.parse(await request.json());
     const result = await issueTicket(payload);
     return NextResponse.json(result);

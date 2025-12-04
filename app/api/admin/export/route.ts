@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { Buffer } from "node:buffer";
 import { z } from "zod";
-import { assertAdminToken } from "@/lib/auth";
+import { requireSessionRole } from "@/lib/auth";
 import { getAllTickets } from "@/lib/tickets";
 
 const schema = z.object({
@@ -11,7 +11,7 @@ const schema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    assertAdminToken(request);
+    requireSessionRole(request, "admin");
     const payload = schema.parse(await request.json().catch(() => ({})));
     const tickets = await getAllTickets(payload.search);
 

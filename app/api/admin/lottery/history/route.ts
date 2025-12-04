@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { assertAdminToken } from "@/lib/auth";
+import { requireSessionRole } from "@/lib/auth";
 import { listLotteryResults } from "@/lib/lottery";
 
 export async function GET(request: NextRequest) {
   try {
-    assertAdminToken(request);
+    requireSessionRole(request, ["admin", "lottery"]);
     const { searchParams } = new URL(request.url);
     const limitParam = searchParams.get("limit");
     const limit = limitParam ? Math.min(Math.max(Number(limitParam), 1), 200) : 30;

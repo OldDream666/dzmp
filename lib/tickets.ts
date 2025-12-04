@@ -173,6 +173,7 @@ export async function issueTicket(input: IssueTicketInput): Promise<TicketWithQr
 export async function deleteTicket(ticketId: string) {
   await dbQuery(`DELETE FROM lottery_results WHERE ticket_id = $1`, [ticketId]);
   await dbQuery(`DELETE FROM checkins WHERE ticket_id = $1`, [ticketId]);
+  await dbQuery(`DELETE FROM ticket_claimants WHERE claimed_ticket_id = $1`, [ticketId]);
   const result = await dbQuery<TicketRecord>(`DELETE FROM tickets WHERE id = $1 RETURNING *`, [ticketId]);
   const record = result.rows[0];
   return record ? mapTicket(record) : null;

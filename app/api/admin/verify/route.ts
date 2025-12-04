@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { assertAdminToken } from "@/lib/auth";
+import { requireSessionRole } from "@/lib/auth";
 
 export async function POST(request: NextRequest) {
   try {
-    assertAdminToken(request);
+    requireSessionRole(request, "admin");
     return NextResponse.json({ ok: true });
   } catch (error) {
     if ((error as Error & { status?: number }).status === 401) {

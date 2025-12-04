@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { assertAdminToken } from "@/lib/auth";
+import { requireSessionRole } from "@/lib/auth";
 import { recordLotteryWinner } from "@/lib/lottery";
 
 const schema = z.object({
@@ -11,7 +11,7 @@ const schema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    assertAdminToken(request);
+    requireSessionRole(request, ["admin", "lottery"]);
     const payload = schema.parse(await request.json());
     const result = await recordLotteryWinner({
       ticketId: payload.ticketId,

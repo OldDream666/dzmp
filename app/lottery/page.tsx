@@ -2,8 +2,6 @@
 
 import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-const STORAGE_KEY = "dzmp-admin-token";
-
 interface PublicTicketLite {
   id: string;
   studentName: string;
@@ -24,7 +22,6 @@ interface LotteryHistoryEntry {
 
 export default function LotteryPage() {
   const [tokenInput, setTokenInput] = useState("");
-  const [token, setToken] = useState("");
   const [isVerified, setIsVerified] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -46,6 +43,12 @@ export default function LotteryPage() {
   const [showControls, setShowControls] = useState(false);
   const [batchSize, setBatchSize] = useState(1);
   const rollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const handleUnauthorized = useCallback(() => {
+    setIsVerified(false);
+    setShowControls(false);
+    setLoginError("会话已过期，请重新登录");
+  }, []);
   const pickRandomCandidates = useCallback(
     (count: number) => {
       if (!candidates.length) {
@@ -75,21 +78,22 @@ export default function LotteryPage() {
       }
       setVerifying(true);
       try {
-        const response = await fetch("/api/admin/verify", {
+        const response = await fetch("/api/auth/login", {
           method: "POST",
-          headers: { "x-admin-token": trimmed },
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ role: "lottery", token: trimmed }),
         });
         if (!response.ok) {
-          throw new Error("令牌无效或已过期");
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.message ?? "令牌无效或已过期");
         }
-        setToken(trimmed);
-        setTokenInput(trimmed);
+        setTokenInput("");
         setIsVerified(true);
         if (!options?.silent) {
           setShowControls(true);
           setStatusMessage("验证成功，正在载入抽奖名单...");
         }
-        window.localStorage.setItem(STORAGE_KEY, trimmed);
         setLoginError(null);
         return true;
       } catch (error) {
@@ -97,7 +101,6 @@ export default function LotteryPage() {
           setLoginError((error as Error).message ?? "验证失败");
         }
         setIsVerified(false);
-        window.localStorage.removeItem(STORAGE_KEY);
         return false;
       } finally {
         setVerifying(false);
@@ -107,22 +110,39 @@ export default function LotteryPage() {
   );
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      setTokenInput(stored);
-      verifyToken(stored, { silent: true });
-    }
-  }, [verifyToken]);
+    let cancelled = false;
+    const probe = async () => {
+      try {
+        const response = await fetch("/api/auth/session", { credentials: "include" });
+        if (!response.ok) return;
+        const body = await response.json();
+        if (!cancelled && body.role === "lottery") {
+          setIsVerified(true);
+          setLoginError(null);
+        }
+      } catch (error) {
+        console.warn("lottery session probe failed", error);
+      }
+    };
+    probe();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const fetchLists = useCallback(async () => {
-    if (!token) return;
+    if (!isVerified) return;
     setLoadingLists(true);
     setErrorMessage(null);
     try {
       const [candidateRes, historyRes] = await Promise.all([
-        fetch("/api/admin/lottery/candidates", { headers: { "x-admin-token": token } }),
-        fetch("/api/admin/lottery/history?limit=30", { headers: { "x-admin-token": token } }),
+        fetch("/api/admin/lottery/candidates", { credentials: "include" }),
+        fetch("/api/admin/lottery/history?limit=30", { credentials: "include" }),
       ]);
+      if (candidateRes.status === 401 || historyRes.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       if (!candidateRes.ok) {
         throw new Error("无法获取候选名单");
       }
@@ -143,7 +163,7 @@ export default function LotteryPage() {
     } finally {
       setLoadingLists(false);
     }
-  }, [token]);
+  }, [handleUnauthorized, isVerified]);
 
   useEffect(() => {
     if (isVerified) {
@@ -208,14 +228,19 @@ export default function LotteryPage() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "x-admin-token": token,
           },
+          credentials: "include",
           body: JSON.stringify({
             ticketId: winner.id,
             prizeLabel: prizeLabel || null,
             operator: operatorLabel || null,
           }),
         });
+        if (response.status === 401) {
+          handleUnauthorized();
+          setConfirming(false);
+          return;
+        }
         if (!response.ok) {
           const body = await response.json().catch(() => ({}));
           throw new Error(body.message ?? "记录中奖失败");
@@ -233,7 +258,7 @@ export default function LotteryPage() {
     } finally {
       setConfirming(false);
     }
-  }, [highlights, confirming, token, prizeLabel, operatorLabel, batchSize]);
+  }, [batchSize, confirming, handleUnauthorized, highlights, operatorLabel, prizeLabel]);
 
   useEffect(() => {
     if (!isVerified) return;
@@ -269,15 +294,21 @@ export default function LotteryPage() {
     return () => window.removeEventListener("keydown", handler);
   }, [isVerified, rolling, startRolling, stopRolling, reroll, confirmWinner]);
 
-  const handleLogout = () => {
-    setIsVerified(false);
-    setToken("");
-    setTokenInput("");
-    window.localStorage.removeItem(STORAGE_KEY);
-    setShowControls(false);
-    setHighlights([]);
-    setLockedWinners([]);
-    setRolling(false);
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    } catch (error) {
+      console.warn("lottery logout failed", error);
+    } finally {
+      setIsVerified(false);
+      setTokenInput("");
+      setShowControls(false);
+      setHighlights([]);
+      setLockedWinners([]);
+      setRolling(false);
+      setStatusMessage(null);
+      setErrorMessage(null);
+    }
   };
 
   const activeSlots = lockedWinners.length ? lockedWinners : highlights;

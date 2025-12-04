@@ -1,11 +1,12 @@
 ## 概述
 
-学院元旦晚会电子门票系统基于 **Next.js 14 + Node.js + PostgreSQL** 打造，包含学生自助取票、管理员发放/撤销、检票口扫码核验三大端。项目使用 App Router、Tailwind CSS、`pg` 数据库驱动以及 `@yudiel/react-qr-scanner` 实现端到端的二维码验证闭环。
+学院元旦晚会电子门票系统基于 **Next.js 16 + Node.js + PostgreSQL** 打造，包含学生自助取票、管理员发放/撤销、检票口扫码核验三大端。项目使用 App Router、Tailwind CSS、`pg` 数据库驱动以及 `@yudiel/react-qr-scanner` 实现端到端的二维码验证闭环。
 
 ### 主要特性
 
 - **学生入口（`/`）**：姓名+学号/工号验证后自动弹出门票 Modal，保留最近一次提交信息，展示唯一门票编号并支持二维码倒计时刷新与状态提示。
-- **管理端（`/admin`）**：管理员令牌登录，支持 Excel 批量发放/删除、分页搜索、发放人追踪以及一键导出全量门票 Excel。
+- **领票入口（`/claim`）**：仅面向已导入“报名成功名单”的同学开放，输入姓名+学号即可完成自助领票；支持重复打开查看已领取门票，并自动提示是否为“已领取”状态。
+- **管理端（`/admin`）**：管理员令牌登录，支持 Excel 批量发放/删除、分页搜索、发放人追踪、待领票名单导入&查看以及一键导出全量门票 Excel。
 - **抽奖大屏（`/lottery`）**：仅限已入场观众参与，默认展示纯净 LED 动画与中奖墙，可用快捷键+隐藏控制面板写回中奖结果。
 - **检票端（`/checkin`）**：摄像头扫码或扫码枪/粘贴方式录入二维码，实时调用后台接口完成签名校验、核验及日志记录。
 - **后端能力**：Node.js API Route + PostgreSQL，自动建表、二维码签名（HMAC）、检票日志、状态同步。
@@ -13,7 +14,7 @@
 
 ## 技术栈
 
-- Next.js 14（App Router）
+- Next.js 16（App Router）
 - React 19 + Tailwind CSS v4
 - Node.js 20+、TypeScript、Zod
 - PostgreSQL（`pg` 驱动）
@@ -33,11 +34,14 @@
 
 	```env
 	DATABASE_URL=postgres://USER:PASSWORD@HOST:PORT/DATABASE
-	ADMIN_API_TOKEN=自定义管理员/检票口令
+	ADMIN_API_TOKEN=管理员后台登录口令
+	CHECKIN_API_TOKEN=检票端登录口令
+	LOTTERY_API_TOKEN=抽奖端登录口令
 	QR_SIGNING_SECRET=至少16字节的随机字符串
+	SESSION_SECRET=至少32字节的随机字符串
 	```
 
-	> 说明：管理员端与检票端共用 `ADMIN_API_TOKEN`，用于所有受保护 API。
+	> 说明：三个口令分别用于 `/api/auth/login` 在管理员/检票/抽奖端发放短期 Session Cookie，浏览器只在登录表单中使用一次；`SESSION_SECRET` 用于对 Cookie 进行签名，应与数据库密钥一样妥善保管并定期轮换。
 
 3. **启动开发服务器**
 
@@ -57,6 +61,7 @@
 
 - `tickets`：门票主表（姓名、学号/工号、状态、二维码密钥、核验信息等）
 - `checkins`：检票日志（闸口、检票员、扫描原文、结果）
+- `ticket_claimants`：报名成功但尚未领取的名单，记录姓名、学号、来源、导入时间以及是否已领取，供 `/claim` 页面校验。
 
 无需单独迁移脚本，只要 `DATABASE_URL` 可用即可。
 
@@ -72,19 +77,23 @@
 | 方法 | 路径 | 说明 |
 | ---- | ---- | ---- |
 | `POST` | `/api/tickets/lookup` | 学生端输入姓名+学号/工号查询门票与二维码 |
+| `POST` | `/api/claim` | 领票页输入姓名+学号/工号进行校验，通过后即时发放门票 |
 | `POST` | `/api/tickets/qr` | 学生端刷新二维码（同样依赖姓名+学号/工号） |
-| `POST` | `/api/admin/issue` | 管理端发放/更新门票（需 `x-admin-token`） |
-| `POST` | `/api/admin/bulk-issue` | 上传 Excel 批量发放门票 |
-| `POST` | `/api/admin/delete` | 永久删除门票及其检票记录 |
-| `POST` | `/api/admin/bulk-delete` | 批量删除选中的门票 |
-| `GET` | `/api/admin/tickets` | 管理端分页/搜索门票列表（支持 `q`、`page`、`limit` 查询参数） |
-| `POST` | `/api/admin/export` | 导出全部门票（可带 `search` 字段过滤） |
-| `GET` | `/api/admin/lottery/candidates` | 抽奖候选人列表，仅返回已入场且未中过奖的门票 |
-| `GET` | `/api/admin/lottery/history` | 最近中奖记录，支持 `limit` 查询参数 |
-| `POST` | `/api/admin/lottery/result` | 写入中奖结果，参数包含 `ticketId` 与可选 `prizeLabel` |
-| `POST` | `/api/check-in` | 检票核验接口（摄像头扫码/扫码枪输入的原文） |
+| `POST` | `/api/admin/issue` | 管理端发放/更新门票（需管理员会话） |
+| `POST` | `/api/admin/bulk-issue` | 上传 Excel 批量发放门票（需管理员会话） |
+| `POST` | `/api/admin/claimants/import` | 上传 Excel 导入“待领票名单”，仅校验姓名、学号/工号及来源（需管理员会话） |
+| `GET` | `/api/admin/claimants` | 分页查看待领票名单，支持 `q`、`claimed`、`page`、`limit` 参数（需管理员会话） |
+| `DELETE` | `/api/admin/claimants` | 批量移除待领票名单中的记录（需管理员会话） |
+| `POST` | `/api/admin/delete` | 永久删除门票及其检票记录（需管理员会话） |
+| `POST` | `/api/admin/bulk-delete` | 批量删除选中的门票（需管理员会话） |
+| `GET` | `/api/admin/tickets` | 管理端分页/搜索门票列表（支持 `q`、`page`、`limit` 查询参数，需管理员会话） |
+| `POST` | `/api/admin/export` | 导出全部门票（可带 `search` 字段过滤，需管理员会话） |
+| `GET` | `/api/admin/lottery/candidates` | 抽奖候选人列表，仅返回已入场且未中过奖的门票（需管理员会话） |
+| `GET` | `/api/admin/lottery/history` | 最近中奖记录，支持 `limit` 查询参数（需管理员会话） |
+| `POST` | `/api/admin/lottery/result` | 写入中奖结果，参数包含 `ticketId` 与可选 `prizeLabel`（需管理员会话） |
+| `POST` | `/api/check-in` | 检票核验接口（摄像头扫码/扫码枪输入的原文，需检票端会话） |
 
-所有受保护接口都需要在请求头附带 `x-admin-token: <ADMIN_API_TOKEN>` 或 `Authorization: Bearer <token>`。
+所有受保护接口都依赖 `/api/auth/login` 签发的 HttpOnly Session Cookie；管理员、检票员与抽奖主持人在各自页面输入对应口令后，浏览器会自动携带 Cookie 完成后续请求，无需再拼接头信息。
 
 ## 二维码与安全
 
@@ -100,10 +109,11 @@
 
 ## Excel 批量导入
 
-- 模板列顺序固定为：`姓名`、`学号/工号`、`发放人`（可留空）。第一行视为表头，不会写入数据库。
+- 模板列顺序固定为：`姓名`、`学号/工号`、`发放人/来源`。第一行视为表头，不会写入数据库。
 - 支持 `.xlsx`/`.xls`，上传后系统会逐行校验，缺少姓名学号/工号的记录会跳过并返回错误清单。
-- 同一个学号重复导入会自动视为“更新”操作，重新生成二维码密钥并重置核验状态。
-- 导入结果会返回成功/失败统计，可在管理端查看最多 5 条错误详情，方便调整原始 Excel。
+- **批量发放**（`/api/admin/bulk-issue`）会立即生成/更新门票；**名单导入**（`/api/admin/claimants/import`）只写入 `ticket_claimants`，供 `/claim` 页面后续自助领取，两者共用同一 Excel 模板。
+- 同一个学号重复导入会自动视为“更新”操作，发放接口会重新生成二维码密钥，名单导入接口则仅刷新姓名与来源。
+- 导入结果会返回成功/失败统计，可在管理端查看最多 5 条错误详情，并在“待领票名单”列表中按状态筛选、搜索或移除异常记录。
 
 ## 列表分页与批量导出
 

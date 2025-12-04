@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { assertAdminToken } from "@/lib/auth";
+import { requireSessionRole } from "@/lib/auth";
 import { getLotteryCandidates } from "@/lib/lottery";
 
 export async function GET(request: NextRequest) {
   try {
-    assertAdminToken(request);
+    requireSessionRole(request, ["admin", "lottery"]);
     const candidates = await getLotteryCandidates();
     return NextResponse.json({ candidates });
   } catch (error) {

@@ -114,6 +114,25 @@ export async function ensureSchema() {
         DROP INDEX IF EXISTS idx_lottery_ticket_id;
         CREATE INDEX IF NOT EXISTS idx_lottery_ticket_id ON lottery_results(ticket_id);
         CREATE INDEX IF NOT EXISTS idx_lottery_created_at ON lottery_results(created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS ticket_claimants (
+          id UUID PRIMARY KEY,
+          student_name TEXT NOT NULL,
+          student_number TEXT NOT NULL UNIQUE,
+          origin TEXT,
+          metadata JSONB,
+          imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          claimed_ticket_id UUID REFERENCES tickets(id),
+          claimed_at TIMESTAMPTZ
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_claimants_student_number ON ticket_claimants(student_number);
+        ALTER TABLE ticket_claimants DROP CONSTRAINT IF EXISTS ticket_claimants_claimed_ticket_id_fkey;
+        ALTER TABLE ticket_claimants
+          ADD CONSTRAINT ticket_claimants_claimed_ticket_id_fkey
+          FOREIGN KEY (claimed_ticket_id)
+          REFERENCES tickets(id)
+          ON DELETE SET NULL;
       `)
       .then(() => undefined);
   }

@@ -27,10 +27,7 @@ interface ScanState {
   ticket?: TicketPayload | null;
 }
 
-const TOKEN_KEY = "dzmp-checkin-token";
-
 export function CheckInPanel() {
-  const [token, setToken] = useState("");
   const [tokenInput, setTokenInput] = useState("");
   const [isVerified, setIsVerified] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -51,6 +48,11 @@ export function CheckInPanel() {
   const lastSuccessRef = useRef<{ ticketId: string; timestamp: number } | null>(null);
   const SUPPRESS_WINDOW = 3000;
 
+  const handleUnauthorized = useCallback(() => {
+    setIsVerified(false);
+    setLoginError("会话已过期，请重新登录");
+  }, []);
+
   const verifyToken = useCallback(
     async (candidate: string, options?: { silent?: boolean }) => {
       const trimmed = candidate.trim();
@@ -62,16 +64,18 @@ export function CheckInPanel() {
       }
       setVerifying(true);
       try {
-        const response = await fetch("/api/admin/verify", {
+        const response = await fetch("/api/auth/login", {
           method: "POST",
-          headers: { "x-admin-token": trimmed },
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ role: "checkin", token: trimmed }),
         });
         if (!response.ok) {
-          throw new Error("口令无效或已过期");
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.message ?? "口令无效或已过期");
         }
-        setToken(trimmed);
         setIsVerified(true);
-        window.localStorage.setItem(TOKEN_KEY, trimmed);
+        setTokenInput("");
         if (!options?.silent) {
           setLoginError(null);
         }
@@ -80,8 +84,6 @@ export function CheckInPanel() {
         if (!options?.silent) {
           setLoginError((error as Error).message ?? "验证失败");
         }
-        window.localStorage.removeItem(TOKEN_KEY);
-        setToken("");
         setIsVerified(false);
         return false;
       } finally {
@@ -92,12 +94,25 @@ export function CheckInPanel() {
   );
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(TOKEN_KEY);
-    if (stored) {
-      setTokenInput(stored);
-      verifyToken(stored, { silent: true });
-    }
-  }, [verifyToken]);
+    let cancelled = false;
+    const probe = async () => {
+      try {
+        const response = await fetch("/api/auth/session", { credentials: "include" });
+        if (!response.ok) return;
+        const body = await response.json();
+        if (!cancelled && body.role === "checkin") {
+          setIsVerified(true);
+          setLoginError(null);
+        }
+      } catch (error) {
+        console.warn("check-in session probe failed", error);
+      }
+    };
+    probe();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const startCooldown = useCallback((duration: number) => {
     if (cooldownTimerRef.current) {
@@ -120,8 +135,12 @@ export function CheckInPanel() {
 
   const processPayload = useCallback(
     async (payload: string) => {
-      if (!payload || !token || !isVerified) {
-        setScanState({ status: "error", message: token ? "二维码为空" : "请先完成令牌验证" });
+      if (!payload) {
+        setScanState({ status: "error", message: "二维码为空" });
+        return;
+      }
+      if (!isVerified) {
+        setScanState({ status: "error", message: "请先完成令牌验证" });
         return;
       }
       if (!paramsLocked) {
@@ -140,10 +159,17 @@ export function CheckInPanel() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "x-admin-token": token,
           },
+          credentials: "include",
           body: JSON.stringify({ qrPayload: payload, gate, verifier }),
         });
+
+        if (response.status === 401) {
+          handleUnauthorized();
+          setScanState({ status: "error", message: "会话已过期，请重新登录", ticket: null });
+          cooldownDuration = ERROR_PAUSE;
+          return;
+        }
 
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
@@ -171,7 +197,7 @@ export function CheckInPanel() {
         startCooldown(cooldownDuration);
       }
     },
-    [token, gate, verifier, processing, isVerified, cooldownActive, startCooldown, paramsLocked]
+    [gate, verifier, processing, isVerified, cooldownActive, startCooldown, paramsLocked, handleUnauthorized]
   );
 
   const handleScan = useCallback(
@@ -212,13 +238,18 @@ export function CheckInPanel() {
     await verifyToken(tokenInput);
   };
 
-  const logout = () => {
-    setToken("");
-    setTokenInput("");
-    setIsVerified(false);
-    setScanState({ status: "idle" });
-    setManualPayload("");
-    window.localStorage.removeItem(TOKEN_KEY);
+  const logout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    } catch (error) {
+      console.warn("check-in logout failed", error);
+    } finally {
+      setTokenInput("");
+      setIsVerified(false);
+      setScanState({ status: "idle" });
+      setManualPayload("");
+      setLoginError(null);
+    }
   };
 
   if (!isVerified) {
@@ -334,21 +365,17 @@ export function CheckInPanel() {
         <section className="rounded-3xl border border-emerald-100 bg-white/90 p-6 shadow-xl space-y-6">
           <h2 className="text-xl font-semibold text-zinc-900">扫码核验</h2>
           <p className="text-sm text-zinc-500">允许浏览器使用摄像头后即可开始扫描二维码，或粘贴扫码枪读取的原始内容。</p>
-          {token ? (
-            <div className="overflow-hidden rounded-3xl border border-zinc-100">
-              <div className="h-[320px] w-full">
-                <Scanner
-                  onScan={handleScan}
-                  scanDelay={500}
-                  allowMultiple={false}
-                  paused={processing || cooldownActive}
-                  styles={{ container: { width: "100%", height: "100%" }, video: { width: "100%", height: "100%" } }}
-                />
-              </div>
+          <div className="overflow-hidden rounded-3xl border border-zinc-100">
+            <div className="h-[320px] w-full">
+              <Scanner
+                onScan={handleScan}
+                scanDelay={500}
+                allowMultiple={false}
+                paused={processing || cooldownActive}
+                styles={{ container: { width: "100%", height: "100%" }, video: { width: "100%", height: "100%" } }}
+              />
             </div>
-          ) : (
-            <p className="rounded-2xl bg-zinc-50 px-4 py-3 text-sm text-zinc-500">请输入口令后方可启用摄像头。</p>
-          )}
+          </div>
           {(processing || cooldownActive) && (
             <p className="text-xs text-zinc-500">扫码冷却中，待提示更新后继续下一位。</p>
           )}

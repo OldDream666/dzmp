@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
-import { assertAdminToken } from "@/lib/auth";
+import { requireSessionRole } from "@/lib/auth";
 import { issueTicket } from "@/lib/tickets";
 
 interface BulkFailure {
@@ -17,7 +17,7 @@ function extractText(cell: ExcelJS.Cell | undefined) {
 
 export async function POST(request: NextRequest) {
   try {
-    assertAdminToken(request);
+    requireSessionRole(request, "admin");
     const formData = await request.formData();
     const file = formData.get("file");
 

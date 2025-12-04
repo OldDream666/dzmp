@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listTickets } from "@/lib/tickets";
-import { assertAdminToken } from "@/lib/auth";
+import { requireSessionRole } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   try {
-    assertAdminToken(request);
+    requireSessionRole(request, "admin");
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("q") ?? undefined;
     const limit = searchParams.get("limit") ? Number(searchParams.get("limit")) : undefined;

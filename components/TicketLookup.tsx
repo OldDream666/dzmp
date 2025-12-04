@@ -1,10 +1,12 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "react-qr-code";
 
 const TICKET_CACHE_KEY = "dzmp-ticket-cache";
+const CLAIM_CACHE_KEY = "dzmp-claim-ticket";
 const BRAND_LOGO_URL = "/pic/曲秋书院logo-横-7a0000.png";
 const MODAL_BACKGROUND_URL = "/pic/background.jpg";
 
@@ -23,22 +25,30 @@ interface TicketResponse {
   };
   qrPayload: string;
   qrExpiresAt: string;
+  alreadyClaimed?: boolean;
 }
 
-export function TicketLookup() {
+interface TicketLookupProps {
+  mode?: "lookup" | "claim";
+}
+
+export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
+  const isClaimMode = mode === "claim";
+  const cacheKey = isClaimMode ? CLAIM_CACHE_KEY : TICKET_CACHE_KEY;
   const [formValues, setFormValues] = useState({ name: "", studentNumber: "" });
   const [state, setState] = useState<{ loading: boolean; error: string | null; ticket: TicketResponse | null }>(
     { loading: false, error: null, ticket: null }
   );
   const [refreshing, setRefreshing] = useState(false);
   const [isModalOpen, setModalOpen] = useState(false);
+  const [claimSuccessOpen, setClaimSuccessOpen] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     try {
-      const cachedTicket = window.localStorage.getItem(TICKET_CACHE_KEY);
+      const cachedTicket = window.localStorage.getItem(cacheKey);
       if (cachedTicket) {
         const parsedTicket = JSON.parse(cachedTicket) as TicketResponse;
         if (parsedTicket?.ticket?.id) {
@@ -48,17 +58,18 @@ export function TicketLookup() {
     } catch (error) {
       console.warn("failed to restore ticket", error);
     }
-  }, []);
+  }, [cacheKey]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
-    if (!isModalOpen) return;
+    const shouldLock = isModalOpen || claimSuccessOpen;
+    if (!shouldLock) return;
     const original = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = original;
     };
-  }, [isModalOpen]);
+  }, [isModalOpen, claimSuccessOpen]);
 
   const clearRefreshTimer = useCallback(() => {
     if (refreshTimerRef.current) {
@@ -88,7 +99,8 @@ export function TicketLookup() {
   const lookup = useCallback(async () => {
     setState((prev) => ({ ...prev, loading: true, error: null }));
     try {
-      const response = await fetch("/api/tickets/lookup", {
+      const endpoint = isClaimMode ? "/api/claim" : "/api/tickets/lookup";
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formValues),
@@ -101,13 +113,18 @@ export function TicketLookup() {
 
       const data: TicketResponse = await response.json();
       setState({ loading: false, error: null, ticket: data });
-      window.localStorage.setItem(TICKET_CACHE_KEY, JSON.stringify(data));
-      setModalOpen(true);
+      window.localStorage.setItem(cacheKey, JSON.stringify(data));
+      if (isClaimMode) {
+        setClaimSuccessOpen(true);
+      } else {
+        setModalOpen(true);
+      }
     } catch (error) {
       setState({ loading: false, error: (error as Error).message, ticket: null });
       setModalOpen(false);
+      setClaimSuccessOpen(false);
     }
-  }, [formValues]);
+  }, [formValues, isClaimMode, cacheKey]);
 
   const refreshQr = useCallback(
     async (options?: { silent?: boolean }) => {
@@ -132,7 +149,7 @@ export function TicketLookup() {
         }
         const data: TicketResponse = await response.json();
         setState((prev) => ({ ...prev, ticket: data, loading: false, error: options?.silent ? prev.error : null }));
-        window.localStorage.setItem(TICKET_CACHE_KEY, JSON.stringify(data));
+        window.localStorage.setItem(cacheKey, JSON.stringify(data));
       } catch (error) {
         if (options?.silent) {
           console.warn("auto refresh failed", error);
@@ -145,7 +162,7 @@ export function TicketLookup() {
         }
       }
     },
-    [state.ticket]
+    [state.ticket, cacheKey]
   );
 
   const scheduleAutoRefresh = useCallback(
@@ -216,14 +233,14 @@ export function TicketLookup() {
           if (!hasChange) {
             return prev;
           }
-          window.localStorage.setItem(TICKET_CACHE_KEY, JSON.stringify(data));
+          window.localStorage.setItem(cacheKey, JSON.stringify(data));
           return { ...prev, ticket: data };
         });
       } catch (error) {
         console.warn("poll failed", error);
       }
     }, 1000);
-  }, [ticketIdentity]);
+  }, [ticketIdentity, cacheKey]);
 
   useEffect(() => {
     if (isModalOpen && state.ticket && !state.ticket.ticket.checkedInAt) {
@@ -236,16 +253,44 @@ export function TicketLookup() {
 
   const ticketInfo = useMemo(() => state.ticket?.ticket, [state.ticket]);
 
+  const submitLabel = state.loading
+    ? isClaimMode
+      ? "领票中..."
+      : "查询中..."
+    : isClaimMode
+    ? "领取我的门票"
+    : "查看我的电子门票";
+
+  const bannerText = isClaimMode ? "已领取电子门票，可随时打开弹窗查看二维码。" : "已找到电子门票，可随时打开弹窗查看二维码。";
+  const bannerCta = isClaimMode ? "查看我的门票" : "打开门票";
+
   return (
     <div className="w-full space-y-6">
-      {ticketInfo && (
+      {ticketInfo && !isClaimMode && (
         <div className="flex flex-col gap-3 rounded-2xl border border-indigo-50 bg-white/80 px-4 py-3 text-sm text-zinc-600 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-left leading-relaxed">已找到电子门票，可随时打开弹窗查看二维码。</span>
+          <span className="text-left leading-relaxed">
+            {bannerText}
+          </span>
           <button
             className="w-full rounded-full bg-[#9d0000] px-4 py-2 text-sm font-semibold text-white shadow hover:bg-[#b30000] sm:w-auto sm:px-6"
             onClick={() => setModalOpen(true)}
           >
-            打开门票
+            {bannerCta}
+          </button>
+        </div>
+      )}
+
+      {ticketInfo && isClaimMode && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-rose-100 bg-rose-50/70 px-4 py-4 text-sm text-[#7a0000] shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-left leading-relaxed">
+            已成功为 <span className="font-semibold">{ticketInfo.studentName}</span> 领取电子门票，可前往首页“票务查询”使用相同信息打开二维码。
+            {state.ticket?.alreadyClaimed && <span className="ml-2 text-xs text-emerald-600">(账号此前已领取，本次为重新获取)</span>}
+          </span>
+          <button
+            className="w-full rounded-full border border-[#7a0000]/20 bg-white px-4 py-2 text-sm font-semibold text-[#7a0000] shadow hover:bg-white/70 sm:w-auto sm:px-6"
+            onClick={() => setClaimSuccessOpen(true)}
+          >
+            查看领取须知
           </button>
         </div>
       )}
@@ -284,15 +329,17 @@ export function TicketLookup() {
           disabled={state.loading}
           className="flex items-center justify-center rounded-xl bg-[#9d0000] py-3 text-base font-semibold text-white shadow-lg shadow-rose-500/30 transition hover:bg-[#b30000] disabled:cursor-not-allowed disabled:bg-rose-300"
         >
-          {state.loading ? "查询中..." : "查看我的电子门票"}
+          {submitLabel}
         </button>
         {state.error && <p className="text-sm text-red-500">{state.error}</p>}
         <p className="text-xs text-zinc-500">
-          温馨提示：数据用于领取晚会门票使用。提交姓名与学号/工号信息即视为确认遵守活动规则。
+          {isClaimMode
+            ? "提示：仅限报名成功且已导入名单的同学领取，逾期未领取的名额将自动释放。"
+            : "温馨提示：数据用于领取晚会门票使用。提交姓名与学号/工号信息即视为确认遵守活动规则。"}
         </p>
       </form>
 
-      {state.ticket && (
+      {state.ticket && !isClaimMode && (
         <TicketModal
           open={isModalOpen}
           onClose={() => setModalOpen(false)}
@@ -300,6 +347,15 @@ export function TicketLookup() {
           secondsLeft={secondsLeft}
           onRefresh={() => refreshQr()}
           refreshing={refreshing}
+        />
+      )}
+
+      {state.ticket && isClaimMode && (
+        <ClaimSuccessModal
+          open={claimSuccessOpen}
+          onClose={() => setClaimSuccessOpen(false)}
+          ticketOwner={state.ticket.ticket.studentName}
+          alreadyClaimed={state.ticket.alreadyClaimed}
         />
       )}
     </div>
@@ -408,6 +464,67 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
               }
             />
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ClaimSuccessModalProps {
+  open: boolean;
+  onClose: () => void;
+  ticketOwner: string;
+  alreadyClaimed?: boolean;
+}
+
+function ClaimSuccessModal({ open, onClose, ticketOwner, alreadyClaimed }: ClaimSuccessModalProps) {
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4 py-6 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-lg rounded-[28px] border border-rose-100 bg-white/95 p-6 shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-rose-400">{alreadyClaimed ? "重新领取" : "领取成功"}</p>
+            <h2 className="mt-2 text-2xl font-bold text-[#7a0000]">{ticketOwner} 的电子门票已就绪</h2>
+          </div>
+          <button
+            onClick={onClose}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-rose-100 bg-white text-lg font-semibold text-[#9d0000] shadow-sm transition hover:scale-105"
+            type="button"
+          >
+            ×
+          </button>
+        </div>
+        <p className="mt-4 text-sm leading-relaxed text-zinc-600">
+          {alreadyClaimed
+            ? "系统检测到该账号此前已完成领取，本次为重新获取二维码权限。"
+            : "感谢参与，门票信息已绑定你的学号，可在票务查询页面随时打开二维码。"}
+        </p>
+        <ul className="mt-4 space-y-2 rounded-2xl border border-dashed border-rose-100/80 bg-rose-50/60 p-4 text-sm text-[#7a0000]">
+          <li>1. 使用同一姓名 + 学号可在首页“票务查询”查看二维码。</li>
+          <li>2. 入场前请提前准备电子门票，勿截屏转发给他人。</li>
+          <li>3. 如需放弃名额，请联系晚会管理员操作撤销。</li>
+        </ul>
+        <div className="mt-6 space-y-3 sm:flex sm:items-center sm:gap-3 sm:space-y-0">
+          <Link
+            href="/"
+            className="inline-flex w-full justify-center rounded-2xl bg-[#9d0000] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-rose-300/60 transition hover:bg-[#b30000]"
+          >
+            前往票务查询
+          </Link>
+          <button
+            onClick={onClose}
+            className="inline-flex w-full justify-center rounded-2xl border border-rose-200 px-4 py-3 text-sm font-semibold text-[#7a0000] shadow-sm hover:bg-rose-50"
+            type="button"
+          >
+            我知道了
+          </button>
         </div>
       </div>
     </div>
