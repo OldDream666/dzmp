@@ -31,6 +31,8 @@ export function AdminPanel() {
   const [verifying, setVerifying] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [tickets, setTickets] = useState<PublicTicket[]>([]);
+  const [stats, setStats] = useState({ issued: 0, checkedIn: 0, notCheckedIn: 0 });
+  const [loadingStats, setLoadingStats] = useState(false);
   const [issueForm, setIssueForm] = useState({
     studentName: "",
     studentNumber: "",
@@ -86,6 +88,59 @@ export function AdminPanel() {
     []
   );
 
+  const fetchStats = useCallback(async (tokenOverride?: string) => {
+    const auth = tokenOverride ?? tokenRef.current;
+    if (!auth) return;
+    setLoadingStats(true);
+    try {
+      // Try fast stats endpoint first
+      const res = await fetch("/api/admin/tickets/stats", { headers: { "x-admin-token": auth } });
+      if (res.ok) {
+        const body = await res.json();
+        setStats({ issued: body.issued ?? 0, checkedIn: body.checkedIn ?? 0, notCheckedIn: body.notCheckedIn ?? 0 });
+        return;
+      }
+
+      // Fallback: paginate through ticket list and accumulate
+      // First fetch page=1 to get total
+      const first = await fetch(`/api/admin/tickets?limit=${PAGE_SIZE}&page=1`, { headers: { "x-admin-token": auth } });
+      if (!first.ok) throw new Error("无法获取门票统计（首轮）");
+      const firstBody = await first.json();
+      const total = firstBody.total ?? 0;
+      let issued = 0;
+      let checkedIn = 0;
+      let notCheckedIn = 0;
+
+      const processList = (items: PublicTicket[]) => {
+        for (const t of items) {
+          if (t.status === "issued") issued += 1;
+          else if (t.status === "checked_in") checkedIn += 1;
+          else if (t.status === "revoked") {
+            // treat revoked as neither issued nor checked-in for this overview
+          }
+        }
+      };
+
+      processList(firstBody.tickets ?? []);
+
+      const pages = Math.max(Math.ceil(total / PAGE_SIZE), 1);
+      for (let p = 2; p <= pages; p++) {
+        const r = await fetch(`/api/admin/tickets?limit=${PAGE_SIZE}&page=${p}`, { headers: { "x-admin-token": auth } });
+        if (!r.ok) break;
+        const b = await r.json();
+        processList(b.tickets ?? []);
+      }
+
+      // notCheckedIn = issued - checkedIn (approximation)
+      notCheckedIn = Math.max(issued - checkedIn, 0);
+      setStats({ issued, checkedIn, notCheckedIn });
+    } catch (err) {
+      console.warn("fetchStats failed", err);
+    } finally {
+      setLoadingStats(false);
+    }
+  }, []);
+
   const verifyToken = useCallback(
     async (candidate: string, options?: { silent?: boolean }) => {
       const trimmed = candidate.trim();
@@ -136,6 +191,15 @@ export function AdminPanel() {
   }, [verifyToken]);
 
   useEffect(() => {
+    if (isVerified && token) {
+      // fetch stats after verified
+      fetchStats(token).catch(() => {});
+    } else if (!isVerified) {
+      setStats({ issued: 0, checkedIn: 0, notCheckedIn: 0 });
+    }
+  }, [isVerified, token, fetchStats]);
+
+  useEffect(() => {
     setSelectedIds((prev) => prev.filter((id) => tickets.some((ticket) => ticket.id === id)));
   }, [tickets]);
 
@@ -174,6 +238,7 @@ export function AdminPanel() {
       setIssueFeedback("门票已成功发放/更新");
       setIssueForm((prev) => ({ ...prev, studentName: "", studentNumber: "" }));
       await loadTickets(page, search);
+      await fetchStats();
     } catch (err) {
       setIssueFeedback((err as Error).message);
     }
@@ -206,6 +271,7 @@ export function AdminPanel() {
       setBulkFeedback(`导入完成：成功 ${data.summary?.success ?? 0}/${data.summary?.total ?? 0}`);
       setBulkFailures(data.failures ?? []);
       await loadTickets(page, search);
+      await fetchStats();
     } catch (err) {
       setBulkFeedback((err as Error).message);
       setBulkFailures([]);
@@ -300,10 +366,11 @@ export function AdminPanel() {
       }
       setSelectedIds([]);
       await loadTickets(page, search);
+      await fetchStats();
     } catch (error) {
       alert((error as Error).message);
     }
-  }, [token, isVerified, hasSelection, selectedIds, page, search, loadTickets]);
+  }, [token, isVerified, hasSelection, selectedIds, page, search, loadTickets, fetchStats]);
 
   const handleExport = useCallback(async () => {
     if (!token || !isVerified) {
@@ -397,6 +464,27 @@ export function AdminPanel() {
         </div>
       </section>
 
+      <section className="rounded-3xl border border-zinc-100 bg-white/90 p-4 shadow-sm">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-semibold text-zinc-900">实时票务统计</h2>
+          <div className="text-xs text-zinc-500">{loadingStats ? "更新中..." : "最近数据"}</div>
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-center">
+            <p className="text-sm text-zinc-500">已发放门票</p>
+            <p className="mt-2 text-2xl font-bold text-zinc-900">{stats.issued}</p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-center">
+            <p className="text-sm text-emerald-600">已入场（核验）</p>
+            <p className="mt-2 text-2xl font-bold text-emerald-600">{stats.checkedIn}</p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-center">
+            <p className="text-sm text-red-600">未入场（待核验）</p>
+            <p className="mt-2 text-2xl font-bold text-red-600">{stats.notCheckedIn}</p>
+          </div>
+        </div>
+      </section>
+
       <section className="rounded-3xl border border-emerald-100 bg-white/90 p-6 shadow-xl">
         <div className="flex items-center justify-between">
           <div>
@@ -406,7 +494,10 @@ export function AdminPanel() {
           <button
             className="rounded-full border border-emerald-200 px-4 py-2 text-sm text-emerald-600 disabled:opacity-40"
             type="button"
-            onClick={() => loadTickets(page, search)}
+            onClick={async () => {
+              await loadTickets(page, search);
+              await fetchStats();
+            }}
             disabled={loadingTickets}
           >
             刷新列表

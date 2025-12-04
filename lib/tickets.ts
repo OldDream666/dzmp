@@ -286,6 +286,14 @@ export interface TicketListResult {
   pageSize: number;
 }
 
+export interface TicketStats {
+  total: number;
+  issued: number;
+  checkedIn: number;
+  notCheckedIn: number;
+  revoked: number;
+}
+
 export async function listTickets(options: TicketFilterOptions = {}): Promise<TicketListResult> {
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
   const requestedPage = Math.max(options.page ?? 1, 1);
@@ -349,4 +357,25 @@ export async function getAllTickets(search?: string | null): Promise<PublicTicke
     [searchTerm]
   );
   return result.rows.map(mapTicket);
+}
+
+export async function getTicketStats(): Promise<TicketStats> {
+  const result = await dbQuery<{ total: string; issued: string; checked_in: string; revoked: string }>(
+    `
+      SELECT
+        COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE status <> 'revoked') AS issued,
+        COUNT(*) FILTER (WHERE status = 'checked_in') AS checked_in,
+        COUNT(*) FILTER (WHERE status = 'revoked') AS revoked
+      FROM tickets
+    `
+  );
+
+  const row = result.rows[0] ?? { total: "0", issued: "0", checked_in: "0", revoked: "0" };
+  const issued = Number(row.issued ?? 0);
+  const checkedIn = Number(row.checked_in ?? 0);
+  const revoked = Number(row.revoked ?? 0);
+  const total = Number(row.total ?? 0);
+  const notCheckedIn = Math.max(issued - checkedIn, 0);
+  return { total, issued, checkedIn, notCheckedIn, revoked };
 }

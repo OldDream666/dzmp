@@ -12,10 +12,10 @@ const HERO_ASSETS = [BACKGROUND_URL, LOGO_URL, PROGRAM_URL] as const;
 
 export default function Home() {
   const [progress, setProgress] = useState(0);
-  const [isReady, setIsReady] = useState(false);
   const [showLoader, setShowLoader] = useState(true);
 
   const trackedAssets = useMemo(() => HERO_ASSETS, []);
+  const isReady = progress >= 1;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -71,12 +71,6 @@ export default function Home() {
       });
     };
   }, [trackedAssets]);
-
-  useEffect(() => {
-    if (progress >= 1) {
-      setIsReady(true);
-    }
-  }, [progress]);
 
   useEffect(() => {
     if (!isReady) return;
