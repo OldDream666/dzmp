@@ -41,7 +41,9 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
   );
   const [refreshing, setRefreshing] = useState(false);
   const [isModalOpen, setModalOpen] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
   const [claimSuccessOpen, setClaimSuccessOpen] = useState(false);
+  const [claimModalKey, setClaimModalKey] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -115,8 +117,10 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
       setState({ loading: false, error: null, ticket: data });
       window.localStorage.setItem(cacheKey, JSON.stringify(data));
       if (isClaimMode) {
+        setClaimModalKey((key) => key + 1);
         setClaimSuccessOpen(true);
       } else {
+        setModalKey((key) => key + 1);
         setModalOpen(true);
       }
     } catch (error) {
@@ -273,7 +277,10 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
           </span>
           <button
             className="w-full rounded-full bg-[#9d0000] px-4 py-2 text-sm font-semibold text-white shadow hover:bg-[#b30000] sm:w-auto sm:px-6"
-            onClick={() => setModalOpen(true)}
+            onClick={() => {
+              setModalKey((key) => key + 1);
+              setModalOpen(true);
+            }}
           >
             {bannerCta}
           </button>
@@ -288,7 +295,10 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
           </span>
           <button
             className="w-full rounded-full border border-[#7a0000]/20 bg-white px-4 py-2 text-sm font-semibold text-[#7a0000] shadow hover:bg-white/70 sm:w-auto sm:px-6"
-            onClick={() => setClaimSuccessOpen(true)}
+            onClick={() => {
+              setClaimModalKey((key) => key + 1);
+              setClaimSuccessOpen(true);
+            }}
           >
             查看领取须知
           </button>
@@ -341,6 +351,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
 
       {state.ticket && !isClaimMode && (
         <TicketModal
+          key={modalKey}
           open={isModalOpen}
           onClose={() => setModalOpen(false)}
           data={state.ticket}
@@ -352,6 +363,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
 
       {state.ticket && isClaimMode && (
         <ClaimSuccessModal
+          key={claimModalKey}
           open={claimSuccessOpen}
           onClose={() => setClaimSuccessOpen(false)}
           ticketOwner={state.ticket.ticket.studentName}
@@ -372,16 +384,21 @@ interface TicketModalProps {
 }
 
 function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }: TicketModalProps) {
-  if (!open) return null;
+  const { shouldRender, visible } = useModalPresence(open, 280);
+  if (!shouldRender) return null;
   const ticketInfo = data.ticket;
   const displayCode = ticketInfo.ticketCode ?? "待分配";
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/35 px-3 py-4 pt-[max(env(safe-area-inset-top),1rem)] pb-[max(env(safe-area-inset-bottom),1rem)] backdrop-blur-sm sm:bg-black/45 sm:px-6 sm:py-8 sm:backdrop-blur-md"
+      className={`fixed inset-0 z-50 flex items-start justify-center overflow-y-auto px-3 py-4 pt-[max(env(safe-area-inset-top),1rem)] pb-[max(env(safe-area-inset-bottom),1rem)] backdrop-blur-sm transition-opacity duration-300 sm:px-6 sm:py-8 sm:backdrop-blur-md ${
+        visible ? "bg-black/35 sm:bg-black/45 opacity-100" : "bg-black/20 sm:bg-black/30 opacity-0"
+      }`}
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-3xl rounded-[32px] border border-white/40 bg-white/30 p-5 shadow-2xl backdrop-blur-lg transition-all duration-300 ease-out sm:bg-white/20 sm:p-6 sm:shadow-[0_30px_90px_rgba(157,0,0,0.35)] sm:backdrop-blur-xl"
+        className={`relative w-full max-w-3xl rounded-[32px] border border-white/40 bg-white/30 p-5 shadow-2xl backdrop-blur-lg transition-all duration-300 ease-out sm:bg-white/20 sm:p-6 sm:shadow-[0_30px_90px_rgba(157,0,0,0.35)] sm:backdrop-blur-xl ${
+          visible ? "translate-y-0 scale-100 opacity-100" : "translate-y-6 scale-[0.98] opacity-0"
+        }`}
         style={{
           backgroundImage: `linear-gradient(135deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.15)), url("${MODAL_BACKGROUND_URL}")`,
           backgroundSize: "cover",
@@ -478,14 +495,19 @@ interface ClaimSuccessModalProps {
 }
 
 function ClaimSuccessModal({ open, onClose, ticketOwner, alreadyClaimed }: ClaimSuccessModalProps) {
-  if (!open) return null;
+  const { shouldRender, visible } = useModalPresence(open, 240);
+  if (!shouldRender) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4 py-6 backdrop-blur-sm"
+      className={`fixed inset-0 z-50 flex items-center justify-center px-4 py-6 backdrop-blur-sm transition-opacity duration-300 ${
+        visible ? "bg-black/40 opacity-100" : "bg-black/20 opacity-0"
+      }`}
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-lg rounded-[28px] border border-rose-100 bg-white/95 p-6 shadow-2xl"
+        className={`relative w-full max-w-lg rounded-[28px] border border-rose-100 bg-white/95 p-6 shadow-2xl transition-all duration-300 ${
+          visible ? "translate-y-0 scale-100 opacity-100" : "translate-y-4 scale-95 opacity-0"
+        }`}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -567,3 +589,40 @@ function formatDate(value: string | null) {
   const date = new Date(value);
   return date.toLocaleString("zh-CN", { hour12: false });
 }
+
+function useModalPresence(open: boolean, duration = 250) {
+  const [shouldRender, setShouldRender] = useState(open);
+  const [visible, setVisible] = useState(false);
+  const frameRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+    if (open) {
+      if (frameRef.current) {
+        cancelAnimationFrame(frameRef.current);
+      }
+      frameRef.current = requestAnimationFrame(() => {
+        setShouldRender(true);
+        setVisible(true);
+      });
+    } else {
+      if (frameRef.current) {
+        cancelAnimationFrame(frameRef.current);
+      }
+      frameRef.current = requestAnimationFrame(() => setVisible(false));
+      timeout = setTimeout(() => setShouldRender(false), duration);
+    }
+    return () => {
+      if (timeout) {
+        clearTimeout(timeout);
+      }
+      if (frameRef.current) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
+    };
+  }, [open, duration]);
+
+  return { shouldRender, visible };
+}
+
