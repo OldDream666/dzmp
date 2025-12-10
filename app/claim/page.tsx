@@ -15,9 +15,9 @@ export default function ClaimPage() {
       }}
     >
       <div className="mx-auto max-w-3xl space-y-8">
-        <header className="rounded-3xl border border-white/70 bg-white/80 p-8 shadow-[0_25px_60px_rgba(157,0,0,0.12)] backdrop-blur-sm">
+        <header className="rounded-3xl border border-white/70 bg-white/80 p-6 shadow-[0_25px_60px_rgba(157,0,0,0.12)] backdrop-blur-sm">
           <div className="mb-5 flex flex-wrap items-center justify-center gap-3 sm:justify-start">
-            <div className="flex items-center gap-3 rounded-full border border-[#fef3c5]/60 bg-[#fff6db]/70 px-4 py-2 text-sm font-semibold text-[#a24646]">
+            <div className="flex items-center gap-3 rounded-full border border-[#fef3c5]/60 bg-[#fff6db]/70 px-3 py-1.5 text-sm font-semibold text-[#a24646]">
               <Image src={LOGO_URL} alt="曲秋书院" width={120} height={36} className="h-8 w-auto" priority />
               <span className="text-xs uppercase tracking-[0.33em] text-[#9d0000]">2026 元旦·跨年晚会</span>
             </div>
@@ -27,7 +27,7 @@ export default function ClaimPage() {
             本页面仅对已通过二课报名审核且被导入“待领票名单”的同学开放。请输入与报名一致的姓名与学号完成领票；
             未在截止时间前领取的名额将被自动释放给候补同学。
           </p>
-          <ul className="mt-4 space-y-2 rounded-2xl border border-dashed border-rose-100/70 bg-rose-50/40 p-4 text-sm text-[#8c0000]">
+          <ul className="mt-4 space-y-2 rounded-2xl border border-dashed border-rose-100/70 bg-rose-50/40 p1.5 text-sm text-[#8c0000]">
             <li>1. 报名成功 → 加入活动QQ群获取领票链接；</li>
             <li>2. 在此页面输入姓名 + 学号进行验证并领取门票；</li>
             <li>3. 领取后请前往首页“票务查询”使用相同信息打开二维码。</li>
