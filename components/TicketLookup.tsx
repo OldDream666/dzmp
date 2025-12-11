@@ -254,6 +254,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
     if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current);
     }
+    const POLL_INTERVAL_MS = 5000;
     pollTimerRef.current = setInterval(async () => {
       try {
         const response = await fetch("/api/tickets/lookup", {
@@ -284,7 +285,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
       } catch (error) {
         console.warn("poll failed", error);
       }
-    }, 1000);
+    }, POLL_INTERVAL_MS);
   }, [ticketIdentity, cacheKey]);
 
   useEffect(() => {
