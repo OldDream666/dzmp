@@ -32,11 +32,47 @@ interface TicketLookupProps {
   mode?: "lookup" | "claim";
 }
 
+type LookupErrorState = {
+  message: string;
+  hint?: string;
+};
+
+type LookupError = Error & { hint?: string; status?: number };
+
+const DEFAULT_ERROR_HINT = "请核对姓名与学号/工号信息，或稍后重试。如已成功领取，请回到票务查询再次打开二维码。";
+
+const FALLBACK_HINT_BY_STATUS: Record<number, string> = {
+  400: "请确认姓名与学号/工号填写完整，并保持与报名信息一致。",
+  404: "若确认报名成功，请联系管理员核实是否已导入名单。",
+  500: "系统繁忙，请稍后重试或联系管理员人工处理。",
+};
+
+function getFallbackHint(status?: number) {
+  if (typeof status === "number" && FALLBACK_HINT_BY_STATUS[status]) {
+    return FALLBACK_HINT_BY_STATUS[status];
+  }
+  return "请检查后重试，如多次失败请联系管理员。";
+}
+
+function normalizeError(error: unknown): LookupErrorState {
+  if (error && typeof error === "object") {
+    const known = error as LookupError;
+    return {
+      message: known.message ?? "查询失败，请稍后再试",
+      hint: known.hint ?? getFallbackHint(known.status),
+    };
+  }
+  if (typeof error === "string") {
+    return { message: error };
+  }
+  return { message: "查询失败，请稍后再试" };
+}
+
 export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
   const isClaimMode = mode === "claim";
   const cacheKey = isClaimMode ? CLAIM_CACHE_KEY : TICKET_CACHE_KEY;
   const [formValues, setFormValues] = useState({ name: "", studentNumber: "" });
-  const [state, setState] = useState<{ loading: boolean; error: string | null; ticket: TicketResponse | null }>(
+  const [state, setState] = useState<{ loading: boolean; error: LookupErrorState | null; ticket: TicketResponse | null }>(
     { loading: false, error: null, ticket: null }
   );
   const [refreshing, setRefreshing] = useState(false);
@@ -110,7 +146,10 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
 
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(body.message ?? "查询失败");
+        const err = new Error(body.message ?? "查询失败") as LookupError;
+        err.hint = body.hint;
+        err.status = response.status;
+        throw err;
       }
 
       const data: TicketResponse = await response.json();
@@ -124,7 +163,8 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
         setModalOpen(true);
       }
     } catch (error) {
-      setState({ loading: false, error: (error as Error).message, ticket: null });
+      const normalized = normalizeError(error);
+      setState({ loading: false, error: normalized, ticket: null });
       setModalOpen(false);
       setClaimSuccessOpen(false);
     }
@@ -158,7 +198,8 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
         if (options?.silent) {
           console.warn("auto refresh failed", error);
         } else {
-          setState((prev) => ({ ...prev, error: (error as Error).message }));
+          const normalized = normalizeError(error);
+          setState((prev) => ({ ...prev, error: normalized }));
         }
       } finally {
         if (!options?.silent) {
@@ -341,7 +382,20 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
         >
           {submitLabel}
         </button>
-        {state.error && <p className="text-sm text-red-500">{state.error}</p>}
+        {state.error && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="relative overflow-hidden rounded-2xl border border-rose-100 bg-white/95 px-4 py-3 text-sm text-rose-900 shadow-lg shadow-rose-100"
+          >
+            <span className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-rose-400 to-rose-600" aria-hidden />
+            <div className="pl-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.3em] text-rose-400">提示</p>
+              <p className="mt-1 font-semibold">{state.error.message}</p>
+              <p className="text-xs text-rose-500">{state.error.hint ?? DEFAULT_ERROR_HINT}</p>
+            </div>
+          </div>
+        )}
         <p className="text-xs text-zinc-500">
           {isClaimMode
             ? "提示：仅限报名成功且已导入名单的同学领取，逾期未领取的名额将自动释放。"

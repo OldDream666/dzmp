@@ -2,9 +2,16 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { claimTicketForStudent, ClaimError } from "@/lib/claim";
 
+const STUDENT_NUMBER_PATTERN = /^[0-9A-Za-z-]+$/;
+
 const schema = z.object({
-  name: z.string().min(1, "请输入姓名"),
-  studentNumber: z.string().min(1, "请输入学号/工号"),
+  name: z.string().trim().min(1, "请输入姓名"),
+  studentNumber: z
+    .string()
+    .trim()
+    .min(1, "请输入学号/工号")
+    .max(32, "学号/工号长度异常")
+    .regex(STUDENT_NUMBER_PATTERN, "学号/工号仅支持数字、字母或连字符"),
 });
 
 export async function POST(request: Request) {

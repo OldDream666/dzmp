@@ -1,14 +1,32 @@
 import { Pool, PoolClient, QueryResultRow } from "pg";
 import { getServerEnv } from "@/lib/env";
 
+type CachedDbGlobals = {
+  pool?: Pool;
+  schemaReady?: Promise<void> | null;
+};
+
+const globalRef = globalThis as typeof globalThis & { __dzmpDb?: CachedDbGlobals };
+
+if (!globalRef.__dzmpDb) {
+  globalRef.__dzmpDb = {};
+}
+
 const { DATABASE_URL } = getServerEnv();
 
-const pool = new Pool({
-  connectionString: DATABASE_URL,
-  ssl: shouldUseSSL(DATABASE_URL) ? { rejectUnauthorized: false } : undefined,
-});
+const pool =
+  globalRef.__dzmpDb.pool ??
+  new Pool({
+    connectionString: DATABASE_URL,
+    ssl: shouldUseSSL(DATABASE_URL) ? { rejectUnauthorized: false } : undefined,
+    max: Number(process.env.DB_POOL_MAX ?? 40),
+    idleTimeoutMillis: Number(process.env.DB_POOL_IDLE ?? 20_000),
+    connectionTimeoutMillis: Number(process.env.DB_POOL_TIMEOUT ?? 8_000),
+  });
 
-let schemaReady: Promise<void> | null = null;
+globalRef.__dzmpDb.pool = pool;
+
+let schemaReady = globalRef.__dzmpDb.schemaReady ?? null;
 
 function shouldUseSSL(url: string) {
   return !url.includes("localhost") && !url.includes("127.0.0.1");
@@ -135,6 +153,9 @@ export async function ensureSchema() {
           ON DELETE SET NULL;
       `)
       .then(() => undefined);
+    if (globalRef.__dzmpDb) {
+      globalRef.__dzmpDb.schemaReady = schemaReady;
+    }
   }
 
   return schemaReady;
