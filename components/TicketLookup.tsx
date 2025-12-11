@@ -254,7 +254,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
     if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current);
     }
-    const POLL_INTERVAL_MS = 5000;
+    const POLL_INTERVAL_MS = 1000;
     pollTimerRef.current = setInterval(async () => {
       try {
         const response = await fetch("/api/tickets/lookup", {
