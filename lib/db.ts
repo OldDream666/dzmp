@@ -1,3 +1,4 @@
+
 import { Pool, PoolClient, QueryResultRow } from "pg";
 import { getServerEnv } from "@/lib/env";
 
@@ -19,7 +20,7 @@ const pool =
   new Pool({
     connectionString: DATABASE_URL,
     ssl: shouldUseSSL(DATABASE_URL) ? { rejectUnauthorized: false } : undefined,
-    max: Number(process.env.DB_POOL_MAX ?? 40),
+    max: Number(process.env.DB_POOL_MAX ?? 10),
     idleTimeoutMillis: Number(process.env.DB_POOL_IDLE ?? 20_000),
     connectionTimeoutMillis: Number(process.env.DB_POOL_TIMEOUT ?? 8_000),
   });
