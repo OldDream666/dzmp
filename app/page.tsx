@@ -3,12 +3,20 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { TicketLookup } from "@/components/TicketLookup";
+import Countdown from "@/components/Countdown";
 
 const BACKGROUND_URL = "/pic/background.jpg";
 const LOGO_URL = "/pic/曲秋书院logo-横-7a0000.png";
 const PROGRAM_URL = "/pic/引流节目单.png";
 
 const HERO_ASSETS = [BACKGROUND_URL, LOGO_URL, PROGRAM_URL] as const;
+
+const ACTIVITY_TOPIC = "马到成工，共赴新元"; // 活动主题文本
+const ACTIVITY_INTRODUCTION = "以“马到成工，共赴新元”为主题的元旦跨年晚会，将通过音乐、舞蹈、话剧与创意互动串联起 2025 年度的精彩瞬间，邀你与全校师生共迎跨年倒计时，见证新一年愿望开启。"; // 活动介绍文本
+const EVENT_TIME = "2026-01-01T00:00:00+08:00"; // ISO，用作跨年倒计时目标
+const EVENT_DISPLAY = "2025年12月31日 22:00"; // 页面显示活动开始时间文本（可用格式化替换）
+const ACTIVITY_LOCATION = "成都工业学院学生活动中心演播厅"; // 活动地点文本
+const ACTIVITY_CHAT = "活动QQ群 · 1074370976"; // 活动咨询文本
 
 export default function Home() {
   const [progress, setProgress] = useState(0);
@@ -91,6 +99,7 @@ export default function Home() {
       }}
       aria-busy={!isReady}
     >
+
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-10">
         <header className="relative overflow-hidden rounded-[32px] border border-white/60 bg-white/70 p-6 shadow-none backdrop-blur-sm sm:bg-white/60 sm:shadow-[0_25px_60px_rgba(157,0,0,0.15)] sm:backdrop-blur">
           <div className="absolute inset-0 bg-gradient-to-br from-white/70 via-white/30 to-transparent" aria-hidden />
@@ -102,18 +111,22 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="space-y-4 text-center sm:text-left">
-              <h1 className="text-[2.2rem] font-bold leading-tight text-[#7a0000] sm:text-[2.2rem]">马到成工，共赴新元</h1>
+              <div className="space-y-4 text-center sm:text-left">
+              <h1 className="text-[2.2rem] font-bold leading-tight text-[#7a0000] sm:text-[2.2rem]">{ACTIVITY_TOPIC}</h1>
               <p className="text-base text-zinc-600 sm:text-lg">
-                以“马到成工，共赴新元”为主题的元旦跨年晚会，将通过音乐、舞蹈、话剧与创意互动串联起 2025 年度的精彩瞬间，邀你与全校师生共迎跨年倒计时，见证新一年愿望开启。
+                {ACTIVITY_INTRODUCTION}
               </p>
+
+              <div className="mt-4 flex justify-center sm:justify-start">
+                <Countdown target={EVENT_TIME} />
+              </div>
             </div>
 
             <ul className="grid gap-4 text-sm text-zinc-600 sm:grid-cols-3">
               {[
-                { label: "活动时间", value: "2025年12月31日 22:00" },
-                { label: "入场区域", value: "成都工业学院学生活动中心演播厅" },
-                { label: "咨询", value: "活动QQ群 · 18888888" },
+                { label: "活动时间", value: EVENT_DISPLAY },
+                { label: "入场区域", value: ACTIVITY_LOCATION },
+                { label: "咨询", value: ACTIVITY_CHAT },
               ].map((item) => (
                 <li key={item.label} className="rounded-2xl border border-white/50 bg-white/70 px-4 py-4 shadow-inner shadow-white/40">
                   <p className="text-xs font-semibold text-[#8c0000]/80">{item.label}</p>
