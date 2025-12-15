@@ -6,7 +6,7 @@ import { TicketLookup } from "@/components/TicketLookup";
 
 const BACKGROUND_URL = "/pic/background.jpg";
 const LOGO_URL = "/pic/曲秋书院logo-横-7a0000.png";
-const PROGRAM_URL = "/pic/节目单内页.png";
+const PROGRAM_URL = "/pic/引流节目单.png";
 
 const HERO_ASSETS = [BACKGROUND_URL, LOGO_URL, PROGRAM_URL] as const;
 
@@ -111,8 +111,8 @@ export default function Home() {
 
             <ul className="grid gap-4 text-sm text-zinc-600 sm:grid-cols-3">
               {[
-                { label: "活动时间", value: "2025/12/31 19:00" },
-                { label: "入场区域", value: "学生活动中心演播厅" },
+                { label: "活动时间", value: "2025年12月31日 22:00" },
+                { label: "入场区域", value: "成都工业学院学生活动中心演播厅" },
                 { label: "咨询", value: "活动QQ群 · 18888888" },
               ].map((item) => (
                 <li key={item.label} className="rounded-2xl border border-white/50 bg-white/70 px-4 py-4 shadow-inner shadow-white/40">
