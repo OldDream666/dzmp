@@ -12,7 +12,7 @@ const PROGRAM_URL = "/pic/引流节目单.png";
 const HERO_ASSETS = [BACKGROUND_URL, LOGO_URL, PROGRAM_URL] as const;
 
 const ACTIVITY_TOPIC = "马到成工，共赴新元"; // 活动主题文本
-const ACTIVITY_INTRODUCTION = "以“马到成工，共赴新元”为主题的元旦跨年晚会，将通过音乐、舞蹈、话剧与创意互动串联起 2025 年度的精彩瞬间，邀你与全校师生共迎跨年倒计时，见证新一年愿望开启。"; // 活动介绍文本
+const ACTIVITY_INTRODUCTION = "“马到成工，共赴新元”——在这新旧交替的璀璨之夜，让我们用跃动的音符、飞扬的舞步、真挚的剧幕与温暖的互动，串联起属于2025的闪光记忆。诚邀你与全校师生携手，在倒计时的欢呼中点亮星空，于祝福声里共迎崭新的年岁，一同开启充满希望的明天！"; // 活动介绍文本
 const EVENT_TIME = "2026-01-01T00:00:00+08:00"; // ISO，用作跨年倒计时目标
 const EVENT_DISPLAY = "2025年12月31日 22:00"; // 页面显示活动开始时间文本（可用格式化替换）
 const ACTIVITY_LOCATION = "成都工业学院学生活动中心演播厅"; // 活动地点文本
