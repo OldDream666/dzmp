@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 
 const miSans = localFont({
@@ -35,6 +36,7 @@ export default function RootLayout({
         className={`${miSans.className} ${miSans.variable} antialiased`}
       >
         {children}
+        <SpeedInsights />
       </body>
     </html>
   );
