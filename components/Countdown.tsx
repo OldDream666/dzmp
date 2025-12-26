@@ -51,29 +51,29 @@ export default function Countdown({ target }: CountdownProps) {
 
       <div className="flex items-center gap-2">
         {showDays && (
-          <span className="rounded-md bg-[#fff6db] px-2 py-1 text-sm font-bold text-[#9d0000]">{days}天</span>
+          <span suppressHydrationWarning className="rounded-md bg-[#fff6db] px-2 py-1 text-sm font-bold text-[#9d0000]">{days}天</span>
         )}
 
         {showDays || hours > 0 ? (
           // HH:MM:SS
           <div className="flex items-center gap-1">
-            <span className="rounded-md bg-white px-2 py-1 text-xs font-medium">{pad(hours)}</span>
+            <span suppressHydrationWarning className="rounded-md bg-white px-2 py-1 text-xs font-medium">{pad(hours)}</span>
             <span className="text-xs text-zinc-400">:</span>
-            <span className="rounded-md bg-white px-2 py-1 text-xs font-medium">{pad(minutes)}</span>
+            <span suppressHydrationWarning className="rounded-md bg-white px-2 py-1 text-xs font-medium">{pad(minutes)}</span>
             <span className="text-xs text-zinc-400">:</span>
-            <span className="rounded-md bg-white px-2 py-1 text-xs font-medium">{pad(seconds)}</span>
+            <span suppressHydrationWarning className="rounded-md bg-white px-2 py-1 text-xs font-medium">{pad(seconds)}</span>
           </div>
         ) : showMinutesOnly ? (
           // MM分:SS秒
           <div className="flex items-center gap-1">
-            <span className="rounded-md bg-white px-3 py-1 text-sm font-medium">{minutes}分</span>
+            <span suppressHydrationWarning className="rounded-md bg-white px-3 py-1 text-sm font-medium">{minutes}分</span>
             <span className="text-xs text-zinc-400">:</span>
-            <span className="rounded-md bg-white px-3 py-1 text-sm font-medium">{pad(seconds)}秒</span>
+            <span suppressHydrationWarning className="rounded-md bg-white px-3 py-1 text-sm font-medium">{pad(seconds)}秒</span>
           </div>
         ) : (
           // SS秒
           <div className="flex items-center gap-1">
-            <span className="rounded-md bg-white px-3 py-1 text-lg font-medium">{seconds}秒</span>
+            <span suppressHydrationWarning className="rounded-md bg-white px-3 py-1 text-lg font-medium">{seconds}秒</span>
           </div>
         )}
       </div>
