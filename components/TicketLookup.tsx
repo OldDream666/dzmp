@@ -131,10 +131,6 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isClaimMode) {
-      // 目前未放票，禁止实际请求以保护后端接口
-      return;
-    }
     await lookup();
   };
 
@@ -308,7 +304,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
       ? "领票中..."
       : "查询中..."
     : isClaimMode
-    ? "还未放票，敬请期待"
+    ? "领取我的门票"
     : "查看我的电子门票";
 
   const bannerText = isClaimMode ? "已领取电子门票，可随时打开弹窗查看二维码。" : "已找到电子门票，可随时打开弹窗查看二维码。";
@@ -382,9 +378,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
         </div>
         <button
           type="submit"
-          disabled={state.loading || isClaimMode}
-          title={isClaimMode ? "还未放票，敬请期待" : undefined}
-          aria-disabled={isClaimMode}
+          disabled={state.loading}
           className="flex items-center justify-center rounded-xl bg-[#9d0000] py-3 text-base font-semibold text-white shadow-lg shadow-rose-500/30 transition hover:bg-[#b30000] disabled:cursor-not-allowed disabled:bg-rose-300"
         >
           {submitLabel}
