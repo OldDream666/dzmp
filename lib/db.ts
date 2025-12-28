@@ -20,7 +20,7 @@ const pool =
   new Pool({
     connectionString: DATABASE_URL,
     ssl: shouldUseSSL(DATABASE_URL) ? { rejectUnauthorized: false } : undefined,
-    max: Number(process.env.DB_POOL_MAX ?? 2),
+    max: Number(process.env.DB_POOL_MAX ?? 500),
     idleTimeoutMillis: Number(process.env.DB_POOL_IDLE ?? 20000),
     connectionTimeoutMillis: Number(process.env.DB_POOL_TIMEOUT ?? 8000),
   });
