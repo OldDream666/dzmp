@@ -247,9 +247,8 @@ export async function dbQuery<T extends QueryResultRow = QueryResultRow>(
 ) {
   const { retryCount = Number(process.env.DB_QUERY_RETRY_COUNT ?? 3), retryDelay = Number(process.env.DB_QUERY_RETRY_DELAY ?? 1000), timeout = Number(process.env.DB_QUERY_TIMEOUT ?? 30000) } = options;
 
-  if (!globalRef.__dzmpDb?.isSchemaInitialized) {
-    await ensureSchema();
-  }
+  // NOTE: schema must be applied via migration before runtime.
+  // To apply schema run: `npm run migrate` in CI/deploy or locally.
 
   let lastError: unknown = null;
 
