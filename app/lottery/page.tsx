@@ -1,6 +1,6 @@
 "use client";
 
-import { Dispatch, SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Dispatch, SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 interface PublicTicketLite {
   id: string;
@@ -43,6 +43,7 @@ export default function LotteryPage() {
   const [showControls, setShowControls] = useState(false);
   const [batchSize, setBatchSize] = useState(1);
   const rollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  
 
   const handleUnauthorized = useCallback(() => {
     setIsVerified(false);
@@ -205,7 +206,7 @@ export default function LotteryPage() {
 
   const stopRolling = useCallback(() => {
     setRolling(false);
-    setStatusMessage("抽奖已暂停，按 Enter 确认或 R 重新开始");
+    setStatusMessage("抽奖已暂停，按 Enter 确认或重新开始");
   }, []);
 
   const reroll = useCallback(() => {
@@ -213,6 +214,13 @@ export default function LotteryPage() {
     setHighlights([]);
     startRolling();
   }, [startRolling]);
+
+  const resetDisplay = useCallback(() => {
+    setLockedWinners([]);
+    setHighlights([]);
+    setStatusMessage(null);
+    setErrorMessage(null);
+  }, []);
 
   const confirmWinner = useCallback(async () => {
     if (!highlights.length || confirming) {
@@ -287,12 +295,26 @@ export default function LotteryPage() {
       }
       if (event.code === "KeyR") {
         event.preventDefault();
-        reroll();
+        resetDisplay();
+      }
+      // 调整抽奖个数：上下箭头增减（Shift + 箭头 增减 5），数字键 1-9 直设，0 = 10
+      if (event.code === "ArrowUp") {
+        event.preventDefault();
+        setBatchSize((n) => Math.min(50, n + (event.shiftKey ? 5 : 1)));
+      }
+      if (event.code === "ArrowDown") {
+        event.preventDefault();
+        setBatchSize((n) => Math.max(1, n - (event.shiftKey ? 5 : 1)));
+      }
+      if (/^[0-9]$/.test(event.key)) {
+        const v = event.key === "0" ? 10 : Number(event.key);
+        event.preventDefault();
+        setBatchSize(() => Math.min(50, Math.max(1, v)));
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [isVerified, rolling, startRolling, stopRolling, reroll, confirmWinner]);
+  }, [isVerified, rolling, startRolling, stopRolling, reroll, confirmWinner, setBatchSize]);
 
   const handleLogout = async () => {
     try {
@@ -318,21 +340,43 @@ export default function LotteryPage() {
     displaySlots.push(null);
   }
   const gridColumns = Math.min(displaySlots.length, 3) || 1;
+  const activeCount = displaySlots.filter((s) => !!s).length;
+
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const [gridOverflowing, setGridOverflowing] = useState(false);
+
+  // 检测网格是否发生垂直溢出（需要滚动）——基于容器尺寸与内容高度稳定决定对齐，避免在抽奖时跳动
+  useLayoutEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const check = () => {
+      // clientHeight may be fractional, allow tiny epsilon
+      setGridOverflowing(el.scrollHeight > el.clientHeight + 1);
+    };
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, [displaySlots.length, gridColumns]);
+
+  const gridAlignStyle: React.CSSProperties = gridOverflowing
+    ? { alignContent: "start" }
+    : { alignContent: "center", alignItems: "center", justifyItems: "center" };
   const prizeText = prizeLabel || "幸运观众";
+  const scrollDuration = Math.max(8, Math.max(4, history.length * 1.2));
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-[#030712] text-white lg:h-screen">
       <BackgroundGrid />
       <div className="relative z-10 mx-auto flex min-h-screen max-w-[1600px] flex-col gap-8 px-4 py-8 sm:px-8 lg:h-full lg:overflow-hidden">
         <div className="rounded-3xl border border-white/15 bg-white/5 px-6 py-4 text-center backdrop-blur">
-          <p className="text-xs uppercase tracking-[0.6em] text-indigo-300">Gala Theme</p>
+          <p className="text-xs uppercase tracking-[0.6em] lottery-accent">Gala Theme</p>
           <p className="mt-2 text-3xl font-semibold text-white tracking-[0.25em]">{themeKeyword}</p>
         </div>
         {requireVerification && (
           <header className="flex flex-col gap-1">
-            <p className="text-xs uppercase tracking-[0.4em] text-indigo-400">New Year Gala 2026</p>
+            <p className="text-xs uppercase tracking-[0.4em] lottery-accent">New Year Gala 2026</p>
             <h1 className="text-3xl font-bold text-white">炫彩抽奖中心</h1>
-            <p className="text-sm text-indigo-100/80">仅限已入场观众参与</p>
+            <p className="text-sm lottery-muted">仅限已入场观众参与</p>
           </header>
         )}
 
@@ -342,8 +386,15 @@ export default function LotteryPage() {
           <section className="grid flex-1 gap-10 overflow-hidden lg:grid-cols-[2.8fr_1fr] min-h-0">
             <div className="flex h-full min-h-0 flex-col rounded-[42px] border border-white/10 bg-black/25 px-8 py-10 backdrop-blur lg:px-16 lg:py-16">
               <div
-                className="grid h-full min-h-[60vh] gap-8"
-                style={{ gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))` }}
+                ref={gridRef}
+                className={`grid gap-6 ${gridOverflowing ? 'overflow-y-auto lottery-scroll' : 'overflow-hidden'}`}
+                style={{
+                  gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))`,
+                  maxHeight: '80vh',
+                  minHeight: '55vh',
+                  paddingRight: '8px',
+                  ...gridAlignStyle,
+                }}
               >
                 {displaySlots.map((slot, index) => {
                   const name = slot?.studentName ?? "等待抽奖";
@@ -352,13 +403,22 @@ export default function LotteryPage() {
                   return (
                     <div
                       key={slot?.id ?? `placeholder-${index}`}
-                      className="flex flex-col items-center justify-center rounded-[32px] border border-white/10 bg-gradient-to-b from-[#0b0f1c] to-[#05060c] px-6 py-8 text-center shadow-2xl"
+                      className="flex flex-col justify-between rounded-[32px] border lottery-card px-5 py-4 text-center shadow-2xl min-h-[120px] max-w-full"
                     >
-                      <p className="text-base uppercase tracking-[0.65em] text-indigo-400">Lucky Winner</p>
-                      <p className="mt-4 text-lg uppercase tracking-[0.4em] text-indigo-200/80">{prizeText}</p>
-                      <p className="mt-8 text-7xl font-bold text-white drop-shadow-[0_16px_40px_rgba(79,70,229,0.5)]">{name}</p>
-                      <p className="mt-4 text-4xl text-indigo-100">{number}</p>
-                      <p className="mt-3 text-xl text-indigo-200/80">门票编号：{code}</p>
+                      <div>
+                        <p className="text-sm uppercase tracking-[0.65em] lottery-accent">Lucky Winner</p>
+                        <p className="mt-1 text-sm uppercase tracking-[0.35em] lottery-sub">{prizeText}</p>
+                      </div>
+                      <div>
+                        <p
+                          className="font-bold text-white leading-tight break-words"
+                          style={{ fontSize: 'clamp(1rem, 1.8vw, 1.6rem)' }}
+                        >
+                          {name}
+                        </p>
+                        <p className="mt-1 text-sm sm:text-base lottery-muted truncate">{number}</p>
+                        <p className="mt-1 text-xs lottery-sub truncate">门票编号：{code}</p>
+                      </div>
                     </div>
                   );
                 })}
@@ -367,19 +427,36 @@ export default function LotteryPage() {
 
             <div className="flex h-full min-h-0 flex-col rounded-3xl border border-white/10 bg-white/5 p-8 backdrop-blur lg:p-10">
               <h3 className="text-2xl font-semibold text-white">中奖墙</h3>
-              <div className="mt-4 flex-1 space-y-3 overflow-y-auto pr-2 min-h-0 max-h-full">
+              <div className="mt-4 flex-1 pr-2 min-h-0 max-h-full overflow-hidden">
                 {history.length === 0 && <p className="text-sm text-white/50">暂无记录</p>}
-                {history.map((entry) => (
-                  <div key={entry.id} className="rounded-2xl border border-white/10 bg-black/40 px-5 py-4">
-                    <p className="text-lg font-semibold text-white">{entry.ticket.studentName}</p>
-                    <p className="text-base text-white/70">{entry.ticket.studentNumber}</p>
-                    <p className="text-xs text-white/50">门票 {entry.ticket.ticketCode ?? "-"}</p>
-                    <div className="mt-2 flex items-center justify-between text-xs text-indigo-200/80">
-                      <span>{entry.prizeLabel ?? prizeLabel}</span>
-                      <span>{new Date(entry.createdAt).toLocaleTimeString("zh-CN", { hour12: false })}</span>
+                {history.length > 0 && (
+                  <div className="scroll-loop" style={{ ['--scroll-duration' as any]: `${scrollDuration}s` } as React.CSSProperties}>
+                    <div className="scroll-loop__inner">
+                      {history.map((entry) => (
+                        <div key={entry.id} className="rounded-2xl border history-card px-5 py-4">
+                          <p className="text-lg font-semibold text-white">{entry.ticket.studentName}</p>
+                          <p className="text-base text-white/70">{entry.ticket.studentNumber}</p>
+                          <p className="text-xs text-white/50">门票 {entry.ticket.ticketCode ?? "-"}</p>
+                          <div className="mt-2 flex items-center justify-between text-xs lottery-sub">
+                            <span>{entry.prizeLabel ?? prizeLabel}</span>
+                            <span>{new Date(entry.createdAt).toLocaleTimeString("zh-CN", { hour12: false })}</span>
+                          </div>
+                        </div>
+                      ))}
+                      {history.map((entry) => (
+                        <div key={`${entry.id}-dup`} className="rounded-2xl border history-card px-5 py-4">
+                          <p className="text-lg font-semibold text-white">{entry.ticket.studentName}</p>
+                          <p className="text-base text-white/70">{entry.ticket.studentNumber}</p>
+                          <p className="text-xs text-white/50">门票 {entry.ticket.ticketCode ?? "-"}</p>
+                          <div className="mt-2 flex items-center justify-between text-xs lottery-sub">
+                            <span>{entry.prizeLabel ?? prizeLabel}</span>
+                            <span>{new Date(entry.createdAt).toLocaleTimeString("zh-CN", { hour12: false })}</span>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
-                ))}
+                )}
               </div>
             </div>
           </section>
@@ -567,9 +644,9 @@ function ControlPanel(props: ControlPanelProps) {
           </button>
         </div>
 
-        <p className="mt-4 text-xs text-white/60">快捷键：Space 开始/暂停 · Enter 确认 · R 重新抽取 · Ctrl/Cmd + K 显示/关闭面板</p>
+        <p className="mt-4 text-xs text-white/60">快捷键：Space 开始/暂停 · Enter 确认 · R 恢复默认 · Ctrl/Cmd + K 显示/关闭面板 · ↑/↓ 调整数量 · 1~0 直接选择数量（1~10）</p>
         <p className="mt-1 text-xs text-white/50">“每轮抽取数量”会在单次确认时写入对应数量的中奖记录。</p>
-        {statusMessage && <p className="mt-2 text-sm text-indigo-200/90">{statusMessage}</p>}
+        {statusMessage && <p className="mt-2 text-sm lottery-sub">{statusMessage}</p>}
         {errorMessage && <p className="mt-1 text-sm text-rose-300">{errorMessage}</p>}
       </div>
     </div>
@@ -602,7 +679,8 @@ function ActionButton({ label, onClick, variant = "primary", disabled }: { label
 function BackgroundGrid() {
   return (
     <div className="pointer-events-none absolute inset-0">
-      <div className="absolute inset-0 bg-gradient-to-b from-indigo-900/40 via-transparent to-black" />
+      <div className="absolute inset-0 bg-[url('/pic/lottery_bg.png')] bg-cover bg-center opacity-90" />
+      <div className="absolute inset-0 bg-gradient-to-b from-indigo-900/40 via-transparent to-black mix-blend-overlay" />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(79,70,229,0.25),_transparent_55%)]" />
       <div className="absolute inset-0 opacity-40" style={{ backgroundImage: "linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px), linear-gradient(0deg, rgba(255,255,255,0.05) 1px, transparent 1px)", backgroundSize: "80px 80px" }} />
     </div>
