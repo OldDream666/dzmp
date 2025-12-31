@@ -12,7 +12,7 @@ interface SessionPayload {
 }
 
 const SESSION_COOKIE_NAME = "dzmp_session";
-const SESSION_DURATION_MS = 1000 * 60 * 30; // 30 minutes
+const SESSION_DURATION_MS = 1000 * 60 * 120; // 120 minutes
 
 function getRoleSecret(role: SessionRole) {
   const env = getServerEnv();
