@@ -10,7 +10,15 @@ const CLAIM_CACHE_KEY = "dzmp-claim-ticket";
 const BRAND_LOGO_URL = "/pic/曲秋书院logo-横-7a0000.png";
 const MODAL_BACKGROUND_URL = "/pic/background.jpg";
 
-const subscribeToStorage = () => () => {};
+const noopSubscribe = () => () => {};
+
+function readCachedTicket(cacheKey: string) {
+  try {
+    return window.localStorage.getItem(cacheKey);
+  } catch {
+    return null;
+  }
+}
 
 interface TicketResponse {
   ticket: {
@@ -74,9 +82,12 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
   const isClaimMode = mode === "claim";
   const cacheKey = isClaimMode ? CLAIM_CACHE_KEY : TICKET_CACHE_KEY;
   const [formValues, setFormValues] = useState({ name: "", studentNumber: "" });
-  const [state, setState] = useState<{ loading: boolean; error: LookupErrorState | null; ticket: TicketResponse | null }>(
-    { loading: false, error: null, ticket: null }
-  );
+  const [state, setState] = useState<{
+    loading: boolean;
+    error: LookupErrorState | null;
+    ticket: TicketResponse | null;
+    invalidated: boolean;
+  }>({ loading: false, error: null, ticket: null, invalidated: false });
   const [refreshing, setRefreshing] = useState(false);
   const [isModalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
@@ -87,8 +98,8 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const cachedTicketJson = useSyncExternalStore(
-    subscribeToStorage,
-    () => window.localStorage.getItem(cacheKey),
+    noopSubscribe,
+    () => readCachedTicket(cacheKey),
     () => null
   );
 
@@ -102,7 +113,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
     }
   }, [cachedTicketJson]);
 
-  const ticket = state.ticket ?? (state.error ? null : cachedTicket);
+  const ticket = state.ticket ?? (state.invalidated ? null : cachedTicket);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -135,12 +146,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
     setFormValues((prev) => ({ ...prev, [name]: value }));
   };
 
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    await lookup();
-  };
-
-  async function lookup() {
+  const lookup = async () => {
     setState((prev) => ({ ...prev, loading: true, error: null }));
     try {
       const endpoint = isClaimMode ? "/api/claim" : "/api/tickets/lookup";
@@ -159,7 +165,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
       }
 
       const data: TicketResponse = await response.json();
-      setState({ loading: false, error: null, ticket: data });
+      setState({ loading: false, error: null, ticket: data, invalidated: false });
       window.localStorage.setItem(cacheKey, JSON.stringify(data));
       if (isClaimMode) {
         setClaimModalKey((key) => key + 1);
@@ -170,11 +176,16 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
       }
     } catch (error) {
       const normalized = normalizeError(error);
-      setState({ loading: false, error: normalized, ticket: null });
+      setState({ loading: false, error: normalized, ticket: null, invalidated: true });
       setModalOpen(false);
       setClaimSuccessOpen(false);
     }
-  }
+  };
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await lookup();
+  };
 
   const refreshQr = useCallback(
     async (options?: { silent?: boolean }) => {

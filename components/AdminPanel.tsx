@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 interface PublicTicket {
   id: string;
@@ -55,7 +55,7 @@ export function AdminPanel() {
   const [loadingTickets, setLoadingTickets] = useState(false);
   const [issueFeedback, setIssueFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pendingSelectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkUploading, setBulkUploading] = useState(false);
   const [bulkFeedback, setBulkFeedback] = useState<string | null>(null);
   const [bulkFailures, setBulkFailures] = useState<BulkFailure[]>([]);
@@ -113,9 +113,11 @@ export function AdminPanel() {
           throw new Error("获取门票列表失败");
         }
         const data: { tickets: PublicTicket[]; total: number; page: number; pageSize: number } = await response.json();
-        setTickets(data.tickets ?? []);
+        const nextTickets = data.tickets ?? [];
+        setTickets(nextTickets);
         setTotalCount(data.total ?? 0);
         setPage(data.page ?? currentPage);
+        setSelectedIds((prev) => prev.filter((id) => nextTickets.some((ticket) => ticket.id === id)));
       } catch (err) {
         setError((err as Error).message);
       } finally {
@@ -297,11 +299,6 @@ export function AdminPanel() {
       cancelled = true;
     };
   }, [bootstrapData]);
-
-  const selectedIds = useMemo(
-    () => pendingSelectedIds.filter((id) => tickets.some((ticket) => ticket.id === id)),
-    [pendingSelectedIds, tickets]
-  );
 
   useEffect(() => {
     pageRef.current = page;
