@@ -43,7 +43,7 @@ async function run() {
       for (const file of files) {
         const matched = /^(\d+)/.exec(file);
         const version = matched ? Number(matched[1]) : NaN;
-        if (!Number.isInteger(version)) {
+        if (!Number.isInteger(version) || version <= 0) {
           throw new Error(`无法从文件名解析版本号: ${file}`);
         }
 

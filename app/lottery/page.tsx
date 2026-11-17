@@ -233,6 +233,20 @@ export default function LotteryPage() {
     const winners = highlights.slice(0, Math.min(batchSize, highlights.length));
     const recorded: LotteryHistoryEntry[] = [];
     const recordedIds: string[] = [];
+
+    // 已成功写入的记录要立刻同步到本地状态：正常结束、401 早退与中途失败共用，
+    // 否则重试会对已中奖的票再次提交并必然触发 409
+    const flushRecorded = () => {
+      if (!recordedIds.length) return;
+      const succeeded = recorded.map((entry) => entry.ticket);
+      setRolling(false);
+      setLockedWinners(succeeded);
+      setHighlights(succeeded);
+      setAwardedIds((prev) => [...prev, ...recordedIds]);
+      setHistory((prev) => [...recorded, ...prev].slice(0, 30));
+      setStatusMessage(`已抽取 ${recordedIds.length} 位观众`);
+    };
+
     try {
       for (const winner of winners) {
         const response = await fetch("/api/admin/lottery/result", {
@@ -249,7 +263,7 @@ export default function LotteryPage() {
         });
         if (response.status === 401) {
           handleUnauthorized();
-          setConfirming(false);
+          flushRecorded();
           return;
         }
         if (!response.ok) {
@@ -260,21 +274,11 @@ export default function LotteryPage() {
         recorded.push(result);
         recordedIds.push(winner.id);
       }
-      setRolling(false);
-      setLockedWinners(winners);
-      setHighlights(winners);
-      setAwardedIds((prev) => [...prev, ...recordedIds]);
-      setHistory((prev) => [...recorded, ...prev].slice(0, 30));
-      setStatusMessage(`已抽取 ${winners.length} 位观众`);
+      flushRecorded();
     } catch (error) {
-      // 批量中途失败时已写入的不能丢，否则重试会对它们再次提交并必然触发 409
-      if (recordedIds.length) {
-        const succeeded = recorded.map((entry) => entry.ticket);
-        setRolling(false);
-        setLockedWinners(succeeded);
-        setHighlights(succeeded);
-        setAwardedIds((prev) => [...prev, ...recordedIds]);
-        setHistory((prev) => [...recorded, ...prev].slice(0, 30));
+      flushRecorded();
+      if (!recordedIds.length) {
+        setStatusMessage(null);
       }
       const suffix = recordedIds.length ? `（已成功记录 ${recordedIds.length} 位，可按 R 后继续）` : "";
       setErrorMessage(`${(error as Error).message ?? "记录中奖失败"}${suffix}`);

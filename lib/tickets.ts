@@ -293,15 +293,19 @@ export async function checkInTicket(
   });
 
   if (!updated) {
-    // 条件更新没命中：说明这张票在本次核验期间已被其他闸口核验或已撤销
+    // 条件更新没命中：说明这张票在本次核验期间已被其他闸口核验、撤销或删除
     const latest = await getTicketById(ticket.id);
-    const wasCheckedIn = Boolean(latest?.checked_in_at);
+    if (!latest) {
+      await logFailedScan(ticket.id, auditPayload, gateValue, verifierValue, "not_found");
+      return { success: false, reason: "未找到门票", ticket: null };
+    }
+    const wasCheckedIn = Boolean(latest.checked_in_at);
     const auditReason = wasCheckedIn ? "already_checked_in" : "revoked";
     await logFailedScan(ticket.id, auditPayload, gateValue, verifierValue, auditReason);
     return {
       success: false,
       reason: wasCheckedIn ? "门票已核验" : "门票已被撤销",
-      ticket: latest ? mapTicket(latest) : null,
+      ticket: mapTicket(latest),
     };
   }
 
