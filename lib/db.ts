@@ -44,18 +44,11 @@ const pool =
     idleTimeoutMillis: intFromEnv("DB_POOL_IDLE", 60000),
     connectionTimeoutMillis: intFromEnv("DB_POOL_TIMEOUT", 10000),
     application_name: `dzmp_app_${process.env.NODE_ENV ?? "dev"}`,
+    // 用启动参数下发会话级超时：服务端在建连时即生效，
+    // 不会和借用方刚拿到的查询抢同一个客户端（pg@9 将禁止这种并发 query），
+    // 也天然兼容连接池中间件。
+    options: `-c statement_timeout=${STMT_TIMEOUT} -c idle_in_transaction_session_timeout=${IDLE_TX_TIMEOUT}`,
   });
-
-// pg 不会把 statement_timeout 作为连接参数下发，只能靠会话级 SET。
-// 这里必须显式 catch：未处理的 Promise rejection 会直接终止进程。
-pool.on("connect", (client: PoolClient) => {
-  client
-    .query(`SET statement_timeout = ${STMT_TIMEOUT}`)
-    .then(() => client.query(`SET idle_in_transaction_session_timeout = ${IDLE_TX_TIMEOUT}`))
-    .catch((err: unknown) => {
-      console.error("Failed to apply session timeouts:", err);
-    });
-});
 
 pool.on("error", (err: unknown) => {
   console.error("Unexpected pool error:", err);
