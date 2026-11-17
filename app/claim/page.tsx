@@ -19,7 +19,7 @@ export default function ClaimPage() {
           <div className="mb-5 flex flex-wrap items-center justify-center gap-3 sm:justify-start">
             <div className="flex items-center gap-3 rounded-full border border-[#fef3c5]/60 bg-[#fff6db]/70 px-3 py-1.5 text-sm font-semibold text-[#a24646]">
               <Image src={LOGO_URL} alt="曲秋书院" width={120} height={36} className="h-8 w-auto" priority />
-              <span className="text-xs uppercase tracking-[0.33em] text-[#9d0000]">2026 元旦·跨年晚会</span>
+              <span className="text-xs uppercase tracking-[0.33em] text-[#9d0000]">2027 元旦·跨年晚会</span>
             </div>
           </div>
           <h1 className="mt-3 text-center text-3xl font-bold text-[#7a0000]">晚会门票领取</h1>

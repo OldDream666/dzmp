@@ -20,7 +20,7 @@ const miSans = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "2026成都工业学院宜宾校区曲秋书院元旦跨年晚会",
+  title: "2027成都工业学院宜宾校区曲秋书院元旦跨年晚会",
   description: "",
 };
 

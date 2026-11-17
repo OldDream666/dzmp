@@ -378,7 +378,7 @@ export default function LotteryPage() {
         </div>
         {requireVerification && (
           <header className="flex flex-col gap-1">
-            <p className="text-xs uppercase tracking-[0.4em] lottery-accent">New Year Gala 2026</p>
+            <p className="text-xs uppercase tracking-[0.4em] lottery-accent">New Year Gala 2027</p>
             <h1 className="text-3xl font-bold text-white">炫彩抽奖中心</h1>
             <p className="text-sm lottery-muted">仅限已入场观众参与</p>
           </header>
