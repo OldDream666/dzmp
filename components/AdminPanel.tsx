@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { summarizeTickets } from "@/lib/stats";
 
 interface PublicTicket {
   id: string;
@@ -32,6 +33,7 @@ interface ClaimantEntry {
 }
 
 type ClaimantFilter = "all" | "claimed" | "unclaimed";
+type Notice = { tone: "success" | "error"; message: string };
 
 const PAGE_SIZE = 50;
 const CLAIMANT_PAGE_SIZE = 50;
@@ -53,11 +55,11 @@ export function AdminPanel() {
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [loadingTickets, setLoadingTickets] = useState(false);
-  const [issueFeedback, setIssueFeedback] = useState<string | null>(null);
+  const [issueFeedback, setIssueFeedback] = useState<Notice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkUploading, setBulkUploading] = useState(false);
-  const [bulkFeedback, setBulkFeedback] = useState<string | null>(null);
+  const [bulkFeedback, setBulkFeedback] = useState<Notice | null>(null);
   const [bulkFailures, setBulkFailures] = useState<BulkFailure[]>([]);
   const [claimImporting, setClaimImporting] = useState(false);
   const [claimImportFeedback, setClaimImportFeedback] = useState<string | null>(null);
@@ -75,6 +77,9 @@ export function AdminPanel() {
   const [claimantSearch, setClaimantSearch] = useState("");
   const [claimantFilter, setClaimantFilter] = useState<ClaimantFilter>("all");
   const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [issuing, setIssuing] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [activePanel, setActivePanel] = useState<"claimants" | "tickets">("claimants");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const claimFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -195,18 +200,7 @@ export function AdminPanel() {
       if (!first.ok) throw new Error("无法获取门票统计（首轮）");
       const firstBody = await first.json();
       const total = firstBody.total ?? 0;
-      let issued = 0;
-      let checkedIn = 0;
-      let notCheckedIn = 0;
-
-      const processList = (items: PublicTicket[]) => {
-        for (const t of items) {
-          if (t.status === "issued") issued += 1;
-          else if (t.status === "checked_in") checkedIn += 1;
-        }
-      };
-
-      processList(firstBody.tickets ?? []);
+      const collected: PublicTicket[] = [...((firstBody.tickets ?? []) as PublicTicket[])];
 
       const pages = Math.max(Math.ceil(total / PAGE_SIZE), 1);
       for (let p = 2; p <= pages; p += 1) {
@@ -217,13 +211,14 @@ export function AdminPanel() {
         }
         if (!r.ok) break;
         const b = await r.json();
-        processList(b.tickets ?? []);
+        collected.push(...((b.tickets ?? []) as PublicTicket[]));
       }
 
-      notCheckedIn = Math.max(issued - checkedIn, 0);
-      setStats({ issued, checkedIn, notCheckedIn });
+      const summary = summarizeTickets(collected);
+      setStats({ issued: summary.issued, checkedIn: summary.checkedIn, notCheckedIn: summary.notCheckedIn });
     } catch (err) {
       console.warn("fetchStats failed", err);
+      setNotice({ tone: "error", message: "统计加载失败，页面上的统计数字可能不准确" });
     } finally {
       setLoadingStats(false);
     }
@@ -322,10 +317,11 @@ export function AdminPanel() {
   const handleIssue = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!isVerified) {
-      setIssueFeedback("请先完成管理员验证");
+      setIssueFeedback({ tone: "error", message: "请先完成管理员验证" });
       return;
     }
     setIssueFeedback(null);
+    setIssuing(true);
     try {
       const response = await fetch("/api/admin/issue", {
         method: "POST",
@@ -337,19 +333,21 @@ export function AdminPanel() {
       });
       if (response.status === 401) {
         handleUnauthorized();
-        setIssueFeedback("会话已过期，请重新登录");
+        setIssueFeedback({ tone: "error", message: "会话已过期，请重新登录" });
         return;
       }
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.message ?? "发放失败");
       }
-      setIssueFeedback("门票已成功发放/更新");
+      setIssueFeedback({ tone: "success", message: "门票已成功发放/更新" });
       setIssueForm((prev) => ({ ...prev, studentName: "", studentNumber: "" }));
       await loadTickets(page, search);
       await fetchStats();
     } catch (err) {
-      setIssueFeedback((err as Error).message);
+      setIssueFeedback({ tone: "error", message: (err as Error).message });
+    } finally {
+      setIssuing(false);
     }
   };
 
@@ -359,7 +357,7 @@ export function AdminPanel() {
       return;
     }
     if (!isVerified) {
-      setBulkFeedback("请先完成管理员验证");
+      setBulkFeedback({ tone: "error", message: "请先完成管理员验证" });
       event.target.value = "";
       return;
     }
@@ -375,19 +373,19 @@ export function AdminPanel() {
       });
       if (response.status === 401) {
         handleUnauthorized();
-        setBulkFeedback("会话已过期，请重新登录");
+        setBulkFeedback({ tone: "error", message: "会话已过期，请重新登录" });
         return;
       }
       const data = await response.json();
       if (!response.ok) {
         throw new Error(data.message ?? "批量发放失败");
       }
-      setBulkFeedback(`导入完成：成功 ${data.summary?.success ?? 0}/${data.summary?.total ?? 0}`);
+      setBulkFeedback({ tone: "success", message: `导入完成：成功 ${data.summary?.success ?? 0}/${data.summary?.total ?? 0}` });
       setBulkFailures(data.failures ?? []);
       await loadTickets(page, search);
       await fetchStats();
     } catch (err) {
-      setBulkFeedback((err as Error).message);
+      setBulkFeedback({ tone: "error", message: (err as Error).message });
       setBulkFailures([]);
     } finally {
       setBulkUploading(false);
@@ -482,7 +480,7 @@ export function AdminPanel() {
   const handleClaimantDelete = useCallback(
     async (claimantId: string) => {
       if (!isVerified) {
-        alert("请先完成管理员验证");
+        setNotice({ tone: "error", message: "请先完成管理员验证" });
         return;
       }
       if (!window.confirm("确定要从待领票名单中移除该同学？")) {
@@ -499,7 +497,7 @@ export function AdminPanel() {
         });
         if (response.status === 401) {
           handleUnauthorized();
-          alert("会话已过期，请重新登录");
+          setNotice({ tone: "error", message: "会话已过期，请重新登录" });
           return;
         }
         if (!response.ok) {
@@ -508,7 +506,7 @@ export function AdminPanel() {
         }
         await loadClaimants();
       } catch (error) {
-        alert((error as Error).message);
+        setNotice({ tone: "error", message: (error as Error).message });
       }
     },
     [handleUnauthorized, isVerified, loadClaimants]
@@ -517,7 +515,7 @@ export function AdminPanel() {
   const removeTicket = useCallback(
     async (ticketId: string) => {
       if (!isVerified) {
-        alert("请先完成管理员验证");
+        setNotice({ tone: "error", message: "请先完成管理员验证" });
         return;
       }
       if (!window.confirm("确认永久删除该门票及其核验记录？此操作不可恢复。")) {
@@ -534,7 +532,7 @@ export function AdminPanel() {
         });
         if (response.status === 401) {
           handleUnauthorized();
-          alert("会话已过期，请重新登录");
+          setNotice({ tone: "error", message: "会话已过期，请重新登录" });
           return;
         }
         if (!response.ok) {
@@ -543,7 +541,7 @@ export function AdminPanel() {
         }
         await loadTickets(page, search);
       } catch (err) {
-        alert((err as Error).message);
+        setNotice({ tone: "error", message: (err as Error).message });
       }
     },
     [handleUnauthorized, isVerified, loadTickets, page, search]
@@ -589,7 +587,7 @@ export function AdminPanel() {
 
   const handleBulkDelete = useCallback(async () => {
     if (!isVerified) {
-      alert("请先完成管理员验证");
+      setNotice({ tone: "error", message: "请先完成管理员验证" });
       return;
     }
     if (!hasSelection) {
@@ -598,6 +596,7 @@ export function AdminPanel() {
     if (!window.confirm(`确认删除 ${selectedIds.length} 张门票？该操作不可恢复。`)) {
       return;
     }
+    setDeleting(true);
     try {
       const response = await fetch("/api/admin/bulk-delete", {
         method: "POST",
@@ -609,7 +608,7 @@ export function AdminPanel() {
       });
       if (response.status === 401) {
         handleUnauthorized();
-        alert("会话已过期，请重新登录");
+        setNotice({ tone: "error", message: "会话已过期，请重新登录" });
         return;
       }
       const data = await response.json();
@@ -617,19 +616,21 @@ export function AdminPanel() {
         throw new Error(data.message ?? "批量删除失败");
       }
       if (data.failures?.length) {
-        alert(`部分删除失败：${data.failures.length} 条`);
+        setNotice({ tone: "error", message: `部分删除失败：${data.failures.length} 条` });
       }
       setSelectedIds([]);
       await loadTickets(page, search);
       await fetchStats();
     } catch (error) {
-      alert((error as Error).message);
+      setNotice({ tone: "error", message: (error as Error).message });
+    } finally {
+      setDeleting(false);
     }
   }, [fetchStats, handleUnauthorized, hasSelection, isVerified, loadTickets, page, search, selectedIds]);
 
   const handleExport = useCallback(async () => {
     if (!isVerified) {
-      alert("请先完成管理员验证");
+      setNotice({ tone: "error", message: "请先完成管理员验证" });
       return;
     }
     setExporting(true);
@@ -644,7 +645,7 @@ export function AdminPanel() {
       });
       if (response.status === 401) {
         handleUnauthorized();
-        alert("会话已过期，请重新登录");
+        setNotice({ tone: "error", message: "会话已过期，请重新登录" });
         return;
       }
       if (!response.ok) {
@@ -661,7 +662,7 @@ export function AdminPanel() {
       anchor.remove();
       window.URL.revokeObjectURL(url);
     } catch (error) {
-      alert((error as Error).message ?? "导出失败");
+      setNotice({ tone: "error", message: (error as Error).message ?? "导出失败" });
     } finally {
       setExporting(false);
     }
@@ -720,6 +721,18 @@ export function AdminPanel() {
 
   return (
     <div className="space-y-8">
+      {notice && (
+        <div
+          role={notice.tone === "error" ? "alert" : "status"}
+          className={`rounded-2xl border px-4 py-3 text-sm ${
+            notice.tone === "error"
+              ? "border-red-200 bg-red-50 text-red-700"
+              : "border-emerald-200 bg-emerald-50 text-emerald-700"
+          }`}
+        >
+          {notice.message}
+        </div>
+      )}
       <section className="rounded-3xl border border-indigo-100 bg-white/90 p-6 shadow-xl">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
@@ -779,12 +792,18 @@ export function AdminPanel() {
           />
           <button
             type="submit"
-            className="md:col-span-2 rounded-2xl bg-emerald-500 py-3 text-lg font-semibold text-white shadow-lg shadow-emerald-500/30"
+            className="md:col-span-2 rounded-2xl bg-emerald-500 py-3 text-lg font-semibold text-white shadow-lg shadow-emerald-500/30 disabled:opacity-60"
+            disabled={issuing}
           >
-            发放/更新门票
+            {issuing ? "发放中..." : "发放/更新门票"}
           </button>
           {issueFeedback && (
-            <p className="md:col-span-2 text-sm text-emerald-700">{issueFeedback}</p>
+            <p
+              role={issueFeedback.tone === "error" ? "alert" : "status"}
+              className={`md:col-span-2 text-sm ${issueFeedback.tone === "error" ? "text-red-600" : "text-emerald-700"}`}
+            >
+              {issueFeedback.message}
+            </p>
           )}
         </form>
         <div className="mt-6 grid gap-4 md:grid-cols-2">
@@ -806,7 +825,14 @@ export function AdminPanel() {
                 />
               </label>
             </div>
-            {bulkFeedback && <p className="mt-3 text-sm text-emerald-700">{bulkFeedback}</p>}
+            {bulkFeedback && (
+          <p
+            role={bulkFeedback.tone === "error" ? "alert" : "status"}
+            className={`mt-3 text-sm ${bulkFeedback.tone === "error" ? "text-red-600" : "text-emerald-700"}`}
+          >
+            {bulkFeedback.message}
+          </p>
+        )}
             {!!bulkFailures.length && (
               <ul className="mt-3 space-y-1 text-xs text-red-600">
                 {bulkFailures.slice(0, 5).map((failure) => (
@@ -1156,9 +1182,9 @@ export function AdminPanel() {
                   type="button"
                   className="rounded-2xl border border-red-200 px-4 py-2 text-sm text-red-600 disabled:opacity-40"
                   onClick={handleBulkDelete}
-                  disabled={!hasSelection}
+                  disabled={!hasSelection || deleting}
                 >
-                  批量删除
+                  {deleting ? "删除中..." : "批量删除"}
                 </button>
                 <button
                   type="button"
