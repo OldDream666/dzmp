@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 interface PublicTicket {
   id: string;
@@ -55,7 +55,7 @@ export function AdminPanel() {
   const [loadingTickets, setLoadingTickets] = useState(false);
   const [issueFeedback, setIssueFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [pendingSelectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkUploading, setBulkUploading] = useState(false);
   const [bulkFeedback, setBulkFeedback] = useState<string | null>(null);
   const [bulkFailures, setBulkFailures] = useState<BulkFailure[]>([]);
@@ -86,6 +86,11 @@ export function AdminPanel() {
   const handleUnauthorized = useCallback(() => {
     setIsVerified(false);
     setLoginError("会话已过期，请重新登录");
+    setStats({ issued: 0, checkedIn: 0, notCheckedIn: 0 });
+    setClaimants([]);
+    setClaimantTotals({ total: 0, claimed: 0, unclaimed: 0 });
+    setClaimantPage(1);
+    setClaimantTotalCount(0);
   }, []);
 
   const loadTickets = useCallback(
@@ -293,28 +298,10 @@ export function AdminPanel() {
     };
   }, [bootstrapData]);
 
-  useEffect(() => {
-    if (isVerified) {
-      fetchStats().catch(() => {});
-    } else {
-      setStats({ issued: 0, checkedIn: 0, notCheckedIn: 0 });
-    }
-  }, [fetchStats, isVerified]);
-
-  useEffect(() => {
-    if (isVerified) {
-      loadClaimants(1, claimantSearchRef.current, claimantFilterRef.current).catch(() => {});
-    } else {
-      setClaimants([]);
-      setClaimantTotals({ total: 0, claimed: 0, unclaimed: 0 });
-      setClaimantPage(1);
-      setClaimantTotalCount(0);
-    }
-  }, [isVerified, loadClaimants]);
-
-  useEffect(() => {
-    setSelectedIds((prev) => prev.filter((id) => tickets.some((ticket) => ticket.id === id)));
-  }, [tickets]);
+  const selectedIds = useMemo(
+    () => pendingSelectedIds.filter((id) => tickets.some((ticket) => ticket.id === id)),
+    [pendingSelectedIds, tickets]
+  );
 
   useEffect(() => {
     pageRef.current = page;

@@ -2,13 +2,15 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import QRCode from "react-qr-code";
 
 const TICKET_CACHE_KEY = "dzmp-ticket-cache";
 const CLAIM_CACHE_KEY = "dzmp-claim-ticket";
 const BRAND_LOGO_URL = "/pic/曲秋书院logo-横-7a0000.png";
 const MODAL_BACKGROUND_URL = "/pic/background.jpg";
+
+const subscribeToStorage = () => () => {};
 
 interface TicketResponse {
   ticket: {
@@ -84,19 +86,23 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  useEffect(() => {
+  const cachedTicketJson = useSyncExternalStore(
+    subscribeToStorage,
+    () => window.localStorage.getItem(cacheKey),
+    () => null
+  );
+
+  const cachedTicket = useMemo(() => {
+    if (!cachedTicketJson) return null;
     try {
-      const cachedTicket = window.localStorage.getItem(cacheKey);
-      if (cachedTicket) {
-        const parsedTicket = JSON.parse(cachedTicket) as TicketResponse;
-        if (parsedTicket?.ticket?.id) {
-          setState({ loading: false, error: null, ticket: parsedTicket });
-        }
-      }
-    } catch (error) {
-      console.warn("failed to restore ticket", error);
+      const parsed = JSON.parse(cachedTicketJson) as TicketResponse;
+      return parsed?.ticket?.id ? parsed : null;
+    } catch {
+      return null;
     }
-  }, [cacheKey]);
+  }, [cachedTicketJson]);
+
+  const ticket = state.ticket ?? (state.error ? null : cachedTicket);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -134,7 +140,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
     await lookup();
   };
 
-  const lookup = useCallback(async () => {
+  async function lookup() {
     setState((prev) => ({ ...prev, loading: true, error: null }));
     try {
       const endpoint = isClaimMode ? "/api/claim" : "/api/tickets/lookup";
@@ -168,11 +174,11 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
       setModalOpen(false);
       setClaimSuccessOpen(false);
     }
-  }, [formValues, isClaimMode, cacheKey]);
+  }
 
   const refreshQr = useCallback(
     async (options?: { silent?: boolean }) => {
-      if (!state.ticket) return;
+      if (!ticket) return;
       if (!options?.silent) {
         setRefreshing(true);
         setState((prev) => ({ ...prev, error: null }));
@@ -182,8 +188,8 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            name: state.ticket.ticket.studentName,
-            studentNumber: state.ticket.ticket.studentNumber,
+            name: ticket.ticket.studentName,
+            studentNumber: ticket.ticket.studentNumber,
           }),
         });
 
@@ -207,7 +213,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
         }
       }
     },
-    [state.ticket, cacheKey]
+    [ticket, cacheKey]
   );
 
   const scheduleAutoRefresh = useCallback(
@@ -223,7 +229,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
     [clearRefreshTimer, refreshQr]
   );
 
-  const qrExpiresAt = state.ticket?.qrExpiresAt;
+  const qrExpiresAt = ticket?.qrExpiresAt;
 
   useEffect(() => {
     if (qrExpiresAt) {
@@ -234,10 +240,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
   }, [qrExpiresAt, scheduleAutoRefresh, clearRefreshTimer]);
 
   useEffect(() => {
-    if (!qrExpiresAt) {
-      setSecondsLeft(null);
-      return;
-    }
+    if (!qrExpiresAt) return;
     const compute = () => {
       const diff = Math.max(0, Math.round((new Date(qrExpiresAt).getTime() - Date.now()) / 1000));
       setSecondsLeft(diff);
@@ -247,7 +250,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
     return () => clearInterval(interval);
   }, [qrExpiresAt]);
 
-  const ticketIdentity = useMemo(() => state.ticket?.ticket && { name: state.ticket.ticket.studentName, studentNumber: state.ticket.ticket.studentNumber }, [state.ticket]);
+  const ticketIdentity = useMemo(() => ticket?.ticket && { name: ticket.ticket.studentName, studentNumber: ticket.ticket.studentNumber }, [ticket]);
 
   const startPolling = useCallback(() => {
     if (!ticketIdentity) return;
@@ -267,10 +270,11 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
         }
         const data: TicketResponse = await response.json();
         setState((prev) => {
-          if (!prev.ticket) {
+          const base = prev.ticket ?? ticket;
+          if (!base) {
             return prev;
           }
-          const prevTicket = prev.ticket.ticket;
+          const prevTicket = base.ticket;
           const nextTicket = data.ticket;
           const hasChange =
             prevTicket.status !== nextTicket.status ||
@@ -286,18 +290,18 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
         console.warn("poll failed", error);
       }
     }, POLL_INTERVAL_MS);
-  }, [ticketIdentity, cacheKey]);
+  }, [ticketIdentity, cacheKey, ticket]);
 
   useEffect(() => {
-    if (isModalOpen && state.ticket && !state.ticket.ticket.checkedInAt) {
+    if (isModalOpen && ticket && !ticket.ticket.checkedInAt) {
       startPolling();
     } else if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current);
       pollTimerRef.current = null;
     }
-  }, [isModalOpen, state.ticket, state.ticket?.ticket.id, state.ticket?.ticket.checkedInAt, startPolling]);
+  }, [isModalOpen, ticket, startPolling]);
 
-  const ticketInfo = useMemo(() => state.ticket?.ticket, [state.ticket]);
+  const ticketInfo = useMemo(() => ticket?.ticket, [ticket]);
 
   const submitLabel = state.loading
     ? isClaimMode
@@ -333,7 +337,7 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
         <div className="flex flex-col gap-3 rounded-2xl border border-rose-100 bg-rose-50/70 px-4 py-4 text-sm text-[#7a0000] shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <span className="text-left leading-relaxed">
             已成功为 <span className="font-semibold">{ticketInfo.studentName}</span> 领取电子门票，可前往首页“票务查询”使用相同信息打开二维码。
-            {state.ticket?.alreadyClaimed && <span className="ml-2 text-xs text-emerald-600">(账号此前已领取，本次为重新获取)</span>}
+            {ticket?.alreadyClaimed && <span className="ml-2 text-xs text-emerald-600">(账号此前已领取，本次为重新获取)</span>}
           </span>
           <button
             className="w-full rounded-full border border-[#7a0000]/20 bg-white px-4 py-2 text-sm font-semibold text-[#7a0000] shadow hover:bg-white/70 sm:w-auto sm:px-6"
@@ -404,25 +408,25 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
         </p>
       </form>
 
-      {state.ticket && !isClaimMode && (
+      {ticket && !isClaimMode && (
         <TicketModal
           key={modalKey}
           open={isModalOpen}
           onClose={() => setModalOpen(false)}
-          data={state.ticket}
+          data={ticket}
           secondsLeft={secondsLeft}
           onRefresh={() => refreshQr()}
           refreshing={refreshing}
         />
       )}
 
-      {state.ticket && isClaimMode && (
+      {ticket && isClaimMode && (
         <ClaimSuccessModal
           key={claimModalKey}
           open={claimSuccessOpen}
           onClose={() => setClaimSuccessOpen(false)}
-          ticketOwner={state.ticket.ticket.studentName}
-          alreadyClaimed={state.ticket.alreadyClaimed}
+          ticketOwner={ticket.ticket.studentName}
+          alreadyClaimed={ticket.alreadyClaimed}
         />
       )}
     </div>

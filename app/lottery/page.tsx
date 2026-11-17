@@ -67,72 +67,7 @@ export default function LotteryPage() {
 
   const requireVerification = useMemo(() => !isVerified, [isVerified]);
 
-  const verifyToken = useCallback(
-    async (candidate?: string, options?: { silent?: boolean }) => {
-      const value = candidate ?? tokenInput;
-      const trimmed = value.trim();
-      if (!trimmed) {
-        if (!options?.silent) {
-          setLoginError("请输入管理员口令");
-        }
-        return false;
-      }
-      setVerifying(true);
-      try {
-        const response = await fetch("/api/auth/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ role: "lottery", token: trimmed }),
-        });
-        if (!response.ok) {
-          const body = await response.json().catch(() => ({}));
-          throw new Error(body.message ?? "令牌无效或已过期");
-        }
-        setTokenInput("");
-        setIsVerified(true);
-        if (!options?.silent) {
-          setShowControls(true);
-          setStatusMessage("验证成功，正在载入抽奖名单...");
-        }
-        setLoginError(null);
-        return true;
-      } catch (error) {
-        if (!options?.silent) {
-          setLoginError((error as Error).message ?? "验证失败");
-        }
-        setIsVerified(false);
-        return false;
-      } finally {
-        setVerifying(false);
-      }
-    },
-    [tokenInput]
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    const probe = async () => {
-      try {
-        const response = await fetch("/api/auth/session", { credentials: "include" });
-        if (!response.ok) return;
-        const body = await response.json();
-        if (!cancelled && body.role === "lottery") {
-          setIsVerified(true);
-          setLoginError(null);
-        }
-      } catch (error) {
-        console.warn("lottery session probe failed", error);
-      }
-    };
-    probe();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   const fetchLists = useCallback(async () => {
-    if (!isVerified) return;
     setLoadingLists(true);
     setErrorMessage(null);
     try {
@@ -164,13 +99,73 @@ export default function LotteryPage() {
     } finally {
       setLoadingLists(false);
     }
-  }, [handleUnauthorized, isVerified]);
+  }, [handleUnauthorized]);
+
+  const verifyToken = useCallback(
+    async (candidate?: string, options?: { silent?: boolean }) => {
+      const value = candidate ?? tokenInput;
+      const trimmed = value.trim();
+      if (!trimmed) {
+        if (!options?.silent) {
+          setLoginError("请输入管理员口令");
+        }
+        return false;
+      }
+      setVerifying(true);
+      try {
+        const response = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ role: "lottery", token: trimmed }),
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.message ?? "令牌无效或已过期");
+        }
+        setTokenInput("");
+        setIsVerified(true);
+        void fetchLists();
+        if (!options?.silent) {
+          setShowControls(true);
+          setStatusMessage("验证成功，正在载入抽奖名单...");
+        }
+        setLoginError(null);
+        return true;
+      } catch (error) {
+        if (!options?.silent) {
+          setLoginError((error as Error).message ?? "验证失败");
+        }
+        setIsVerified(false);
+        return false;
+      } finally {
+        setVerifying(false);
+      }
+    },
+    [tokenInput, fetchLists]
+  );
 
   useEffect(() => {
-    if (isVerified) {
-      fetchLists();
-    }
-  }, [isVerified, fetchLists]);
+    let cancelled = false;
+    const probe = async () => {
+      try {
+        const response = await fetch("/api/auth/session", { credentials: "include" });
+        if (!response.ok) return;
+        const body = await response.json();
+        if (!cancelled && body.role === "lottery") {
+          setIsVerified(true);
+          setLoginError(null);
+          void fetchLists();
+        }
+      } catch (error) {
+        console.warn("lottery session probe failed", error);
+      }
+    };
+    probe();
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchLists]);
 
   useEffect(() => {
     if (!rolling) {
@@ -180,7 +175,6 @@ export default function LotteryPage() {
       }
       return;
     }
-    setHighlights(pickRandomCandidates(batchSize));
     rollTimerRef.current = setInterval(() => {
       setHighlights(pickRandomCandidates(batchSize));
     }, 80);
