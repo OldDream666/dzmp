@@ -386,8 +386,11 @@ export function CheckInPanel() {
             <p className="text-xs text-zinc-500">扫码冷却中，待提示更新后继续下一位。</p>
           )}
           <div className="space-y-2">
-            <label className="text-sm text-zinc-600">或粘贴二维码原文</label>
+            <label className="text-sm text-zinc-600" htmlFor="manual-payload">
+              或粘贴二维码原文
+            </label>
             <textarea
+              id="manual-payload"
               className="w-full rounded-2xl border border-zinc-200 px-4 py-3"
               rows={3}
               value={manualPayload}

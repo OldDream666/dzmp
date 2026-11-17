@@ -2,16 +2,13 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 
+// 字体已按页面实际用字子集化，并把可变字重轴收窄到 400-700（实测量只用到 400/500/600/700）。
+// 只保留一个文件：可变字体本身覆盖全部用到的字重，无需再单独声明 Regular。
 const miSans = localFont({
   src: [
     {
       path: "../public/fonts/MiSansVF.woff2",
-      weight: "100 900",
-      style: "normal",
-    },
-    {
-      path: "../public/fonts/MiSans-Regular.woff2",
-      weight: "400",
+      weight: "400 700",
       style: "normal",
     },
   ],

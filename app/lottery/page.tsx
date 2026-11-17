@@ -529,6 +529,7 @@ function VerifyCard({ verifying, tokenInput, onTokenChange, onSubmit, error }: {
         value={tokenInput}
         onChange={(event) => onTokenChange(event.target.value)}
         className="mt-6 w-full rounded-2xl border border-white/20 bg-black/20 px-4 py-3 text-lg focus:border-indigo-400 focus:outline-none"
+        aria-label="抽奖端口令"
         placeholder="Admin Token"
       />
       {error && <p className="mt-2 text-sm text-rose-300">{error}</p>}
@@ -701,7 +702,7 @@ function ActionButton({ label, onClick, variant = "primary", disabled }: { label
 function BackgroundGrid() {
   return (
     <div className="pointer-events-none absolute inset-0">
-      <div className="absolute inset-0 bg-[url('/pic/lottery_bg.png')] bg-cover bg-center opacity-90" />
+      <div className="absolute inset-0 bg-[url('/pic/lottery-bg.webp')] bg-cover bg-center opacity-90" />
       <div className="absolute inset-0 bg-gradient-to-b from-indigo-900/40 via-transparent to-black mix-blend-overlay" />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(79,70,229,0.25),_transparent_55%)]" />
       <div className="absolute inset-0 opacity-40" style={{ backgroundImage: "linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px), linear-gradient(0deg, rgba(255,255,255,0.05) 1px, transparent 1px)", backgroundSize: "80px 80px" }} />

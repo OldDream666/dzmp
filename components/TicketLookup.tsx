@@ -7,8 +7,8 @@ import QRCode from "react-qr-code";
 
 const TICKET_CACHE_KEY = "dzmp-ticket-cache";
 const CLAIM_CACHE_KEY = "dzmp-claim-ticket";
-const BRAND_LOGO_URL = "/pic/曲秋书院logo-横-7a0000.png";
-const MODAL_BACKGROUND_URL = "/pic/background.jpg";
+const BRAND_LOGO_URL = "/pic/logo-quqiu.webp";
+const MODAL_BACKGROUND_URL = "/pic/background.webp";
 
 const noopSubscribe = () => () => {};
 
@@ -263,6 +263,33 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
 
   const ticketIdentity = useMemo(() => ticket?.ticket && { name: ticket.ticket.studentName, studentNumber: ticket.ticket.studentNumber }, [ticket]);
 
+  // 页面不可见时暂停轮询：后台标签页的请求既耗电，也白白消耗接口限流额度。
+  // 回到前台时要立刻补一次二维码刷新——后台标签页的定时器会被浏览器限流，
+  // 30 秒效期的二维码很可能已经过期。
+  const [pageVisible, setPageVisible] = useState(true);
+  const refreshOnVisibleRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    refreshOnVisibleRef.current = () => {
+      if (isModalOpen && ticket) {
+        void refreshQr({ silent: true });
+      }
+    };
+  }, [isModalOpen, ticket, refreshQr]);
+
+  useEffect(() => {
+    const sync = () => {
+      const visible = document.visibilityState === "visible";
+      setPageVisible(visible);
+      if (visible) {
+        refreshOnVisibleRef.current?.();
+      }
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, []);
+
   const startPolling = useCallback(() => {
     if (!ticketIdentity) return;
     if (pollTimerRef.current) {
@@ -304,13 +331,13 @@ export function TicketLookup({ mode = "lookup" }: TicketLookupProps = {}) {
   }, [ticketIdentity, cacheKey, ticket]);
 
   useEffect(() => {
-    if (isModalOpen && ticket && !ticket.ticket.checkedInAt) {
+    if (isModalOpen && pageVisible && ticket && !ticket.ticket.checkedInAt) {
       startPolling();
     } else if (pollTimerRef.current) {
       clearInterval(pollTimerRef.current);
       pollTimerRef.current = null;
     }
-  }, [isModalOpen, ticket, startPolling]);
+  }, [isModalOpen, pageVisible, ticket, startPolling]);
 
   const ticketInfo = useMemo(() => ticket?.ticket, [ticket]);
 
@@ -455,6 +482,8 @@ interface TicketModalProps {
 
 function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }: TicketModalProps) {
   const { shouldRender, visible } = useModalPresence(open, 280);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogA11y(shouldRender, onClose, dialogRef);
   if (!shouldRender) return null;
   const ticketInfo = data.ticket;
   const displayCode = ticketInfo.ticketCode ?? "待分配";
@@ -466,7 +495,12 @@ function TicketModal({ open, onClose, data, secondsLeft, onRefresh, refreshing }
       onClick={onClose}
     >
       <div
-        className={`relative w-full max-w-3xl rounded-[32px] border border-white/40 bg-white/30 p-5 shadow-2xl backdrop-blur-lg transition-all duration-300 ease-out sm:bg-white/20 sm:p-6 sm:shadow-[0_30px_90px_rgba(157,0,0,0.35)] sm:backdrop-blur-xl ${
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="电子门票"
+        tabIndex={-1}
+        className={`relative w-full max-w-3xl rounded-[32px] border border-white/40 bg-white/30 p-5 shadow-2xl backdrop-blur-lg transition-all duration-300 ease-out outline-none sm:bg-white/20 sm:p-6 sm:shadow-[0_30px_90px_rgba(157,0,0,0.35)] sm:backdrop-blur-xl ${
           visible ? "translate-y-0 scale-100 opacity-100" : "translate-y-6 scale-[0.98] opacity-0"
         }`}
         style={{
@@ -566,6 +600,8 @@ interface ClaimSuccessModalProps {
 
 function ClaimSuccessModal({ open, onClose, ticketOwner, alreadyClaimed }: ClaimSuccessModalProps) {
   const { shouldRender, visible } = useModalPresence(open, 240);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogA11y(shouldRender, onClose, dialogRef);
   if (!shouldRender) return null;
   return (
     <div
@@ -575,7 +611,12 @@ function ClaimSuccessModal({ open, onClose, ticketOwner, alreadyClaimed }: Claim
       onClick={onClose}
     >
       <div
-        className={`relative w-full max-w-lg rounded-[28px] border border-rose-100 bg-white/95 p-6 shadow-2xl transition-all duration-300 ${
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="领票结果"
+        tabIndex={-1}
+        className={`relative w-full max-w-lg rounded-[28px] border border-rose-100 bg-white/95 p-6 shadow-2xl outline-none transition-all duration-300 ${
           visible ? "translate-y-0 scale-100 opacity-100" : "translate-y-4 scale-95 opacity-0"
         }`}
         onClick={(event) => event.stopPropagation()}
@@ -658,6 +699,33 @@ function formatDate(value: string | null) {
   if (!value) return "--";
   const date = new Date(value);
   return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+// 弹窗可访问性：Esc 关闭 + 打开时把焦点移入弹窗、关闭后还原到触发元素。
+// 未做完整的焦点圈定（Tab 仍可能移出弹窗），现场扫码使用场景下收益有限。
+function useDialogA11y(
+  active: boolean,
+  onClose: () => void,
+  ref: React.RefObject<HTMLDivElement | null>
+) {
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [active, onClose]);
+
+  useEffect(() => {
+    if (!active) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    ref.current?.focus();
+    return () => previous?.focus?.();
+  }, [active, ref]);
 }
 
 function useModalPresence(open: boolean, duration = 250) {

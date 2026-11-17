@@ -701,6 +701,7 @@ export function AdminPanel() {
           <input
             type="password"
             className="w-full rounded-2xl border border-zinc-200 px-4 py-3"
+            aria-label="管理员口令"
             placeholder="Admin Token"
             value={tokenInput}
             onChange={(event) => setTokenInput(event.target.value)}
@@ -913,6 +914,7 @@ export function AdminPanel() {
               <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
                 <input
                   className="w-full rounded-2xl border border-zinc-200 px-4 py-2"
+                  aria-label="搜索待领票名单（姓名或学号）"
                   placeholder="搜索姓名/学号/工号"
                   value={claimantSearch}
                   onChange={(event) => setClaimantSearch(event.target.value)}
@@ -1157,6 +1159,7 @@ export function AdminPanel() {
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <input
                 className="rounded-2xl border border-zinc-200 px-4 py-2"
+                aria-label="搜索门票（姓名或学号）"
                 placeholder="搜索姓名/学号/工号"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}

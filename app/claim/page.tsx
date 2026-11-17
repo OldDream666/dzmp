@@ -1,8 +1,8 @@
 import Image from "next/image";
 import { TicketLookup } from "@/components/TicketLookup";
 
-const BACKGROUND_URL = "/pic/background.jpg";
-const LOGO_URL = "/pic/曲秋书院logo-横-7a0000.png";
+const BACKGROUND_URL = "/pic/background.webp";
+const LOGO_URL = "/pic/logo-quqiu.webp";
 
 export default function ClaimPage() {
   return (

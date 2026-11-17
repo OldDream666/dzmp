@@ -1,19 +1,14 @@
 @import "tailwindcss";
 
-@font-face {
-  font-family: "MiSans VF";
-  src:
-    url("/fonts/MiSansVF.woff2") format("woff2"),
-    url("/fonts/MiSansVF.ttf") format("truetype");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
+/* 字体只由 app/layout.tsx 的 next/font/local 提供一次（子集化 + 收窄字重轴）。
+   这里不要再手写 @font-face：那会指向另一份未压缩的原始字体，
+   等于把同一份字体重复下载一遍。 */
 
 :root {
   --background: #ffffff;
   --foreground: #171717;
-  --font-sans: "MiSans VF", var(--font-mi-sans), "MiSans", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, Helvetica, sans-serif;
+  --font-sans: var(--font-mi-sans), -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "PingFang SC", "Microsoft YaHei", Arial, Helvetica, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {

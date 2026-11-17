@@ -1,15 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
 import { TicketLookup } from "@/components/TicketLookup";
 import Countdown from "@/components/Countdown";
 
-const BACKGROUND_URL = "/pic/background.jpg";
-const LOGO_URL = "/pic/曲秋书院logo-横-7a0000.png";
-const PROGRAM_URL = "/pic/引流节目单.png";
-
-const HERO_ASSETS = [BACKGROUND_URL, LOGO_URL, PROGRAM_URL] as const;
+const BACKGROUND_URL = "/pic/background.webp";
+const LOGO_URL = "/pic/logo-quqiu.webp";
+const PROGRAM_URL = "/pic/program-list.webp";
 
 const ACTIVITY_TOPIC = "马到成工，共赴新元"; // 活动主题文本
 const ACTIVITY_INTRODUCTION = "“马到成工，共赴新元”——在这新旧交替的璀璨之夜，让我们用跃动的音符、飞扬的舞步、真挚的剧幕与温暖的互动，串联起属于2026的闪光记忆。诚邀你与全校师生携手，在倒计时的欢呼中点亮星空，于祝福声里共迎崭新的年岁，一同开启充满希望的明天！"; // 活动介绍文本
@@ -19,85 +16,15 @@ const ACTIVITY_LOCATION = "成都工业学院学生活动中心演播厅"; // �
 const ACTIVITY_CHAT = "活动QQ群 · 1074370976"; // 活动咨询文本
 
 export default function Home() {
-  const [progress, setProgress] = useState(0);
-  const [showLoader, setShowLoader] = useState(true);
-
-  const trackedAssets = useMemo(() => HERO_ASSETS, []);
-  const isReady = progress >= 1;
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    let completed = 0;
-    let cancelled = false;
-    const total = trackedAssets.length + 1 || 1; // +1 for font
-
-    const update = () => {
-      if (cancelled) return;
-      completed += 1;
-      setProgress((prev) => Math.max(prev, Math.min(completed / total, 1)));
-    };
-
-    const loaders = trackedAssets.map((src) => {
-      const img = new window.Image();
-      img.onload = update;
-      img.onerror = update;
-      img.src = src;
-      return img;
-    });
-
-    const handleLoad = () => {
-      if (!cancelled) {
-        setProgress(1);
-      }
-    };
-
-    const handleFonts = () => {
-      if (cancelled) return;
-      completed += 1;
-      setProgress((prev) => Math.max(prev, Math.min(completed / total, 1)));
-    };
-
-    if (document.fonts?.ready) {
-      document.fonts.ready.then(handleFonts).catch(handleFonts);
-    } else {
-      handleFonts();
-    }
-
-    if (document.readyState === "complete") {
-      handleLoad();
-    } else {
-      window.addEventListener("load", handleLoad);
-    }
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener("load", handleLoad);
-      document.fonts?.ready?.then(() => {}).catch(() => {});
-      loaders.forEach((img) => {
-        img.onload = null;
-        img.onerror = null;
-      });
-    };
-  }, [trackedAssets]);
-
-  useEffect(() => {
-    if (!isReady) return;
-    const timer = setTimeout(() => setShowLoader(false), 500);
-    return () => clearTimeout(timer);
-  }, [isReady]);
-
   return (
     <>
       <main
-      className={`min-h-screen bg-scroll px-4 py-8 font-sans text-zinc-900 transition-opacity duration-500 sm:px-6 sm:py-12 md:bg-fixed ${
-        isReady ? "opacity-100" : "opacity-0"
-      } ${isReady ? "" : "pointer-events-none"}`}
+      className="min-h-screen bg-scroll px-4 py-8 font-sans text-zinc-900 sm:px-6 sm:py-12 md:bg-fixed"
       style={{
         backgroundImage: `linear-gradient(180deg, rgba(255,255,255,0.4), rgba(255,255,255,0.7)), url("${BACKGROUND_URL}")`,
         backgroundSize: "cover",
         backgroundPosition: "center",
       }}
-      aria-busy={!isReady}
     >
 
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-10">
@@ -183,36 +110,6 @@ export default function Home() {
         <TicketLookup />
       </div>
       </main>
-      {showLoader && (
-        <>
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-white text-[#7a0000]">
-            <div className="flex flex-col items-center gap-4">
-              <div className="relative overflow-hidden rounded-full bg-[#fff6db] px-6 py-4 shadow-inner shadow-[#f2cda4]">
-                <Image src={LOGO_URL} alt="曲秋书院" width={180} height={54} priority className="h-12 w-auto" />
-                <span
-                  className={`loading-mask ${isReady ? "loading-mask--exit" : ""}`}
-                  style={{ transform: `translateX(${progress * 100}%)` }}
-                  aria-hidden
-                />
-              </div>
-              <p className="text-sm font-medium">资源加载中 {Math.round(progress * 100)}%</p>
-            </div>
-          </div>
-          <style jsx>{`
-            .loading-mask {
-              position: absolute;
-              inset: 0;
-              background: linear-gradient(90deg, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0.4) 50%, rgba(255,255,255,0));
-              transform: translateX(-105%);
-              transition: transform 0.4s ease-out, opacity 0.4s ease-out;
-            }
-            .loading-mask--exit {
-              transform: translateX(120%);
-              opacity: 0;
-            }
-          `}</style>
-        </>
-      )}
     </>
   );
 }
