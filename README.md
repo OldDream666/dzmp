@@ -65,6 +65,7 @@
 - `001_init_schema.sql`：初始表结构、票号序列与编号回收触发器
 - `002_checkins_allow_null_ticket.sql`：放宽 `checkins.ticket_id` 为可空，使未匹配门票的失败扫描能够落库
 - `003_lottery_unique_ticket.sql`：清理重复中奖记录并为 `lottery_results.ticket_id` 建立唯一索引
+- `004_status_constraints.sql`：为 `tickets.status`、`checkins.result` 加取值约束，并约束「已核验状态必须带核验时间」
 
 - `tickets`：门票主表（姓名、学号/工号、状态、二维码密钥、核验信息等）
 - `checkins`：检票日志（闸口、检票员、扫描原文、结果）
