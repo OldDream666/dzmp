@@ -18,6 +18,9 @@ export async function getLotteryCandidates() {
       SELECT t.*
       FROM tickets t
       WHERE t.status = 'checked_in'
+        AND NOT EXISTS (
+          SELECT 1 FROM lottery_results lr WHERE lr.ticket_id = t.id
+        )
       ORDER BY t.checked_in_at DESC NULLS LAST, t.updated_at DESC
     `
   );
@@ -26,35 +29,55 @@ export async function getLotteryCandidates() {
 
 export async function recordLotteryWinner(options: { ticketId: string; prizeLabel?: string | null; operator?: string | null }) {
   const { ticketId, prizeLabel, operator } = options;
-  return withTransaction(async (client) => {
-    const ticketResult = await client.query<TicketRecord>(
-      `SELECT * FROM tickets WHERE id = $1 AND status = 'checked_in' LIMIT 1`,
-      [ticketId]
-    );
-    const ticket = ticketResult.rows[0];
-    if (!ticket) {
-      const error = new Error("该门票尚未完成入场，无法参与抽奖");
-      (error as Error & { status?: number }).status = 400;
-      throw error;
+  try {
+    return await withTransaction(async (client) => {
+      const ticketResult = await client.query<TicketRecord>(
+        `SELECT * FROM tickets WHERE id = $1 AND status = 'checked_in' LIMIT 1`,
+        [ticketId]
+      );
+      const ticket = ticketResult.rows[0];
+      if (!ticket) {
+        const error = new Error("该门票尚未完成入场，无法参与抽奖");
+        (error as Error & { status?: number }).status = 400;
+        throw error;
+      }
+
+      const existing = await client.query(
+        `SELECT 1 FROM lottery_results WHERE ticket_id = $1 LIMIT 1`,
+        [ticketId]
+      );
+      if (existing.rowCount) {
+        const error = new Error("该观众已中奖，不能重复中奖");
+        (error as Error & { status?: number }).status = 409;
+        throw error;
+      }
+
+      const inserted = await client.query(
+        `
+          INSERT INTO lottery_results (id, ticket_id, prize_label, operator)
+          VALUES ($1, $2, $3, $4)
+          RETURNING id, prize_label, operator, created_at
+        `,
+        [randomUUID(), ticketId, prizeLabel ?? null, operator ?? null]
+      );
+
+      return {
+        id: inserted.rows[0].id as string,
+        prizeLabel: inserted.rows[0].prize_label as string | null,
+        operator: inserted.rows[0].operator as string | null,
+        createdAt: (inserted.rows[0].created_at as Date).toISOString(),
+        ticket: mapTicket(ticket),
+      } satisfies LotteryResultRecord;
+    });
+  } catch (error) {
+    // 迁移 003 的唯一索引是并发下的最后一道防线
+    if ((error as { code?: string }).code === "23505") {
+      const conflict = new Error("该观众已中奖，不能重复中奖");
+      (conflict as Error & { status?: number }).status = 409;
+      throw conflict;
     }
-
-    const inserted = await client.query(
-      `
-        INSERT INTO lottery_results (id, ticket_id, prize_label, operator)
-        VALUES ($1, $2, $3, $4)
-        RETURNING id, prize_label, operator, created_at
-      `,
-      [randomUUID(), ticketId, prizeLabel ?? null, operator ?? null]
-    );
-
-    return {
-      id: inserted.rows[0].id as string,
-      prizeLabel: inserted.rows[0].prize_label as string | null,
-      operator: inserted.rows[0].operator as string | null,
-      createdAt: (inserted.rows[0].created_at as Date).toISOString(),
-      ticket: mapTicket(ticket),
-    } satisfies LotteryResultRecord;
-  });
+    throw error;
+  }
 }
 
 interface LotteryResultRow extends TicketRecord {

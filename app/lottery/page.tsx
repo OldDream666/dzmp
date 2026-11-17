@@ -39,6 +39,7 @@ export default function LotteryPage() {
   const [rolling, setRolling] = useState(false);
   const [highlights, setHighlights] = useState<LotteryCandidate[]>([]);
   const [lockedWinners, setLockedWinners] = useState<LotteryCandidate[]>([]);
+  const [awardedIds, setAwardedIds] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [showControls, setShowControls] = useState(false);
   const [batchSize, setBatchSize] = useState(1);
@@ -52,17 +53,18 @@ export default function LotteryPage() {
   }, []);
   const pickRandomCandidates = useCallback(
     (count: number) => {
-      if (!candidates.length) {
+      // 服务端已排除历史中奖者，awardedIds 覆盖两次刷新之间本轮已开出的中奖者
+      const pool = candidates.filter((candidate) => !awardedIds.includes(candidate.id));
+      if (!pool.length) {
         return [];
       }
-      const pool = [...candidates];
       for (let i = pool.length - 1; i > 0; i -= 1) {
         const j = Math.floor(Math.random() * (i + 1));
         [pool[i], pool[j]] = [pool[j], pool[i]];
       }
       return pool.slice(0, Math.min(count, pool.length));
     },
-    [candidates]
+    [candidates, awardedIds]
   );
 
   const requireVerification = useMemo(() => !isVerified, [isVerified]);
@@ -88,6 +90,7 @@ export default function LotteryPage() {
       const candidateData = await candidateRes.json();
       const historyData = await historyRes.json();
       setCandidates(candidateData.candidates ?? []);
+      setAwardedIds([]);
       setHistory(historyData.results ?? []);
       if ((candidateData.candidates ?? []).length === 0) {
         setStatusMessage("没有可抽取的已入场观众");
@@ -217,7 +220,8 @@ export default function LotteryPage() {
   }, []);
 
   const confirmWinner = useCallback(async () => {
-    if (!highlights.length || confirming) {
+    // 本轮已确认过时直接忽略，避免连按 Enter 重复提交同一批中奖者
+    if (!highlights.length || confirming || lockedWinners.length) {
       return;
     }
     setConfirming(true);
@@ -253,6 +257,7 @@ export default function LotteryPage() {
       setRolling(false);
       setLockedWinners(winners);
       setHighlights(winners);
+      setAwardedIds((prev) => [...prev, ...winners.map((winner) => winner.id)]);
       setHistory((prev) => [...recorded, ...prev].slice(0, 30));
       setStatusMessage(`已抽取 ${winners.length} 位观众`);
     } catch (error) {
@@ -260,12 +265,16 @@ export default function LotteryPage() {
     } finally {
       setConfirming(false);
     }
-  }, [batchSize, confirming, handleUnauthorized, highlights, operatorLabel, prizeLabel]);
+  }, [batchSize, confirming, handleUnauthorized, highlights, lockedWinners, operatorLabel, prizeLabel]);
 
   useEffect(() => {
     if (!isVerified) return;
     const handler = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement)?.tagName === "INPUT" || (event.target as HTMLElement)?.tagName === "TEXTAREA") {
+        return;
+      }
+      // 长按产生的重复事件不应反复启停抽奖或重复确认
+      if (event.repeat) {
         return;
       }
       if (event.code === "KeyK" && (event.ctrlKey || event.metaKey)) {
