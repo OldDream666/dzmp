@@ -70,7 +70,7 @@
 - `checkins`：检票日志（闸口、检票员、扫描原文、结果）
 - `ticket_claimants`：报名成功但尚未领取的名单，记录姓名、学号、来源、导入时间以及是否已领取，供 `/claim` 页面校验。
 
-推荐在 CI 或部署前运行迁移脚本，避免 Serverless 实例在运行时并发执行初始化带来的锁竞争或连接占用问题。
+推荐在部署前运行迁移脚本，避免应用与迁移同时操作 schema。
 你可以使用项目自带的脚本：
 
 ```bash
@@ -118,9 +118,13 @@ npm run migrate
 
 ## 部署建议
 
-- Node.js 20+ 运行环境，配置 `DATABASE_URL`、三个端口令与 `SESSION_SECRET`。
-- PostgreSQL 建议开启 SSL（`.env.example` 中提供样例），并做好自动备份。
-- 结合 Vercel/自建服务器部署时，可将管理端与检票端路径限制在校园网或 VPN 环境，进一步提升安全性。
+本项目按「自有服务器 + 常驻 Node 进程」部署，不使用 serverless 平台：
+
+- Node.js 26 LTS，单进程 `next start`（可用 systemd 守护），配置 `DATABASE_URL`、三个端口令与 `SESSION_SECRET`。
+- PostgreSQL 与应用同机部署，只监听 `127.0.0.1`，不要暴露公网；同机连接会自动跳过 SSL。
+- 连接数上限为 `进程数 × DB_POOL_MAX`（默认 30）。不要启用多进程 cluster，否则需同步下调 `DB_POOL_MAX` 或提高 Postgres 的 `max_connections`。
+- 必须通过 HTTPS 反向代理（推荐 Caddy）对外提供服务：检票页调用摄像头依赖安全上下文，纯 HTTP 下扫码不可用。
+- 建议将管理端与检票端路径限制在校园网或 VPN 范围内，并做好数据库定时备份与恢复演练。
 
 ## Excel 批量导入
 

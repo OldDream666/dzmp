@@ -12,34 +12,37 @@ globalRef.__dzmpDb ??= {};
 
 const { DATABASE_URL } = getServerEnv();
 
-const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_VERSION);
-
 function shouldUseSSL(url: string) {
   return !url.includes("localhost") && !url.includes("127.0.0.1");
 }
+
+// 常驻单进程部署：连接数是 进程数 × POOL_MAX 的固定值，不再随实例数漂移
+const POOL_MAX = Number(process.env.DB_POOL_MAX ?? 30);
+const POOL_MIN = Number(process.env.DB_POOL_MIN ?? 0);
+const STMT_TIMEOUT = Number(process.env.DB_STMT_TIMEOUT ?? 30000);
+const IDLE_TX_TIMEOUT = Number(process.env.DB_IDLE_TX_TIMEOUT ?? 60000);
 
 const pool =
   globalRef.__dzmpDb.pool ??
   new Pool({
     connectionString: DATABASE_URL,
     ssl: shouldUseSSL(DATABASE_URL) ? { rejectUnauthorized: false } : undefined,
-    max: isServerless ? Number(process.env.DB_POOL_MAX ?? 10) : Number(process.env.DB_POOL_MAX ?? 50),
-    min: isServerless ? Number(process.env.DB_POOL_MIN ?? 2) : Number(process.env.DB_POOL_MIN ?? 5),
+    max: POOL_MAX,
+    min: POOL_MIN,
     idleTimeoutMillis: Number(process.env.DB_POOL_IDLE ?? 60000),
     connectionTimeoutMillis: Number(process.env.DB_POOL_TIMEOUT ?? 10000),
-    statement_timeout: Number(process.env.DB_STMT_TIMEOUT ?? 30000),
-    allowExitOnIdle: isServerless ? true : false,
-    maxUses: isServerless ? Number(process.env.DB_POOL_MAX_USES ?? 7500) : undefined,
     application_name: `dzmp_app_${process.env.NODE_ENV ?? "dev"}`,
   });
 
+// pg 不会把 statement_timeout 作为连接参数下发，只能靠会话级 SET。
+// 这里必须显式 catch：未处理的 Promise rejection 会直接终止进程。
 pool.on("connect", (client: PoolClient) => {
-  try {
-    client.query(`SET statement_timeout = ${Number(process.env.DB_STMT_TIMEOUT ?? 30000)}`);
-    client.query(`SET idle_in_transaction_session_timeout = ${Number(process.env.DB_IDLE_TX_TIMEOUT ?? 60000)}`);
-  } catch {
-    // ignorable
-  }
+  client
+    .query(`SET statement_timeout = ${STMT_TIMEOUT}`)
+    .then(() => client.query(`SET idle_in_transaction_session_timeout = ${IDLE_TX_TIMEOUT}`))
+    .catch((err: unknown) => {
+      console.error("Failed to apply session timeouts:", err);
+    });
 });
 
 pool.on("error", (err: unknown) => {
@@ -183,10 +186,6 @@ export async function closePool() {
   } catch (err) {
     console.error("Error closing pool:", err);
   }
-}
-
-if (process.env.VERCEL) {
-  process.on("beforeExit", closePool);
 }
 
 export { pool };
