@@ -45,7 +45,7 @@ export function CheckInPanel() {
   const SCAN_COOLDOWN = 1000;
   const SUCCESS_PAUSE = 1500;
   const ERROR_PAUSE = 900;
-  const lastSuccessRef = useRef<{ ticketId: string; timestamp: number } | null>(null);
+  const lastSuccessRef = useRef<{ ticketId: string; timestamp: number; ticket: TicketPayload | null } | null>(null);
   const SUPPRESS_WINDOW = 3000;
 
   const handleUnauthorized = useCallback(() => {
@@ -179,6 +179,12 @@ export function CheckInPanel() {
             data?.ticket?.id === lastSuccessRef.current.ticketId &&
             Date.now() - lastSuccessRef.current.timestamp <= SUPPRESS_WINDOW
           ) {
+            // 重复扫描刚核验过的同一张票：保持成功态，否则界面会停在「核验中」
+            setScanState({
+              status: "success",
+              message: "核验成功",
+              ticket: data.ticket ?? lastSuccessRef.current.ticket,
+            });
             cooldownDuration = SUPPRESS_WINDOW;
             return;
           }
@@ -186,7 +192,7 @@ export function CheckInPanel() {
           cooldownDuration = ERROR_PAUSE;
         } else {
           setScanState({ status: "success", message: "核验成功", ticket: data.ticket });
-          lastSuccessRef.current = { ticketId: data.ticket.id, timestamp: Date.now() };
+          lastSuccessRef.current = { ticketId: data.ticket.id, timestamp: Date.now(), ticket: data.ticket };
           cooldownDuration = SUCCESS_PAUSE;
         }
       } catch (error) {

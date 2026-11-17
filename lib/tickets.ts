@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
-import { dbQuery } from "@/lib/db";
+import { dbQuery, withTransaction } from "@/lib/db";
+import { decideCheckIn, type QrVerification } from "@/lib/checkin";
 import { decodePayload, generateQrSecret, QR_MAX_AGE_MS, signQrPayload, verifyQrPayload } from "@/lib/qr";
 
 export type TicketStatus = "issued" | "revoked" | "checked_in";
@@ -216,63 +217,93 @@ export async function checkInTicket(
   verifier: string,
   scannedPayloadRaw?: string
 ): Promise<CheckInResult> {
-  const decoded = decodePayload(encodedPayload);
-  const ticket = await getTicketById(decoded.ticketId);
+  const gateValue = gate || null;
+  const verifierValue = verifier || null;
+  const auditPayload = scannedPayloadRaw ?? encodedPayload;
 
-  if (!ticket) {
-    await logFailedScan(null, encodedPayload, gate || null, verifier || null, "not_found");
-    return { success: false, reason: "未找到门票", ticket: null };
+  let ticketId: string | null = null;
+  try {
+    ticketId = decodePayload(encodedPayload).ticketId;
+  } catch {
+    ticketId = null;
   }
 
-  const { isValid, isFresh } = verifyQrPayload(encodedPayload, ticket.qr_secret);
-  if (!isValid) {
-    await logFailedScan(ticket.id, encodedPayload, gate || null, verifier || null, "invalid_signature");
-    return { success: false, reason: "QR 签名无效", ticket: mapTicket(ticket) };
+  const ticket = ticketId ? await getTicketById(ticketId) : undefined;
+
+  let verification: QrVerification | null = null;
+  if (ticket) {
+    try {
+      const result = verifyQrPayload(encodedPayload, ticket.qr_secret);
+      verification = { isValid: result.isValid, isFresh: result.isFresh };
+    } catch {
+      verification = null;
+    }
   }
 
-  if (!isFresh) {
-    await logFailedScan(ticket.id, encodedPayload, gate || null, verifier || null, "expired");
-    return { success: false, reason: "二维码已过期，请刷新", ticket: mapTicket(ticket) };
-  }
+  const decision = decideCheckIn(
+    ticket ? { status: ticket.status, checkedInAt: ticket.checked_in_at } : null,
+    verification
+  );
 
-  if (ticket.status === "revoked") {
-    await logFailedScan(ticket.id, encodedPayload, gate || null, verifier || null, "revoked");
-    return { success: false, reason: "门票已被撤销", ticket: mapTicket(ticket) };
-  }
-
-  if (ticket.checked_in_at) {
-    await logFailedScan(ticket.id, encodedPayload, gate || null, verifier || null, "already_checked_in");
-    return { success: false, reason: "门票已核验", ticket: mapTicket(ticket) };
+  if (!decision.success || !ticket) {
+    await logFailedScan(ticket?.id ?? null, auditPayload, gateValue, verifierValue, decision.outcome);
+    return {
+      success: false,
+      reason: decision.reason,
+      ticket: ticket ? mapTicket(ticket) : null,
+    };
   }
 
   const now = new Date();
-  await dbQuery(
-    `
-      UPDATE tickets
-      SET status = 'checked_in',
-          checked_in_at = $2,
-          checked_in_gate = $3,
-          checked_in_verifier = $4,
-          updated_at = $2
-      WHERE id = $1
-    `,
-    [ticket.id, now, gate || null, verifier || null]
-  );
+  const updated = await withTransaction(async (client) => {
+    // 条件更新保证同一张票在并发下只会成功核验一次
+    const result = await client.query<TicketRecord>(
+      `
+        UPDATE tickets
+        SET status = 'checked_in',
+            checked_in_at = $2,
+            checked_in_gate = $3,
+            checked_in_verifier = $4,
+            updated_at = $2
+        WHERE id = $1
+          AND checked_in_at IS NULL
+          AND status <> 'revoked'
+        RETURNING *
+      `,
+      [ticket.id, now, gateValue, verifierValue]
+    );
 
-  await dbQuery(
-    `INSERT INTO checkins (id, ticket_id, gate, verifier, scanned_payload, result) VALUES ($1, $2, $3, $4, $5, $6)`,
-    [randomUUID(), ticket.id, gate || null, verifier || null, scannedPayloadRaw ?? encodedPayload, "success"]
-  );
+    const record = result.rows[0];
+    if (!record) return null;
 
-  const updated = await getTicketById(ticket.id);
-  return { success: true, ticket: mapTicket(updated!) };
+    await client.query(
+      `INSERT INTO checkins (id, ticket_id, gate, verifier, scanned_payload, result) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [randomUUID(), ticket.id, gateValue, verifierValue, auditPayload, "success"]
+    );
+
+    return record;
+  });
+
+  if (!updated) {
+    const latest = await getTicketById(ticket.id);
+    const reason = latest?.checked_in_at ? "门票已核验" : "门票已被撤销";
+    await logFailedScan(ticket.id, auditPayload, gateValue, verifierValue, "already_checked_in");
+    return { success: false, reason, ticket: latest ? mapTicket(latest) : null };
+  }
+
+  return { success: true, ticket: mapTicket(updated) };
 }
 
 export async function logFailedScan(ticketId: string | null, encodedPayload: string, gate: string | null, verifier: string | null, reason: string) {
-  await dbQuery(
-    `INSERT INTO checkins (id, ticket_id, gate, verifier, scanned_payload, result) VALUES ($1, $2, $3, $4, $5, $6)`,
-    [randomUUID(), ticketId, gate, verifier, encodedPayload, reason]
-  );
+  try {
+    await dbQuery(
+      `INSERT INTO checkins (id, ticket_id, gate, verifier, scanned_payload, result) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [randomUUID(), ticketId, gate, verifier, encodedPayload, reason]
+    );
+  } catch (error) {
+    // 审计写入失败不应把一次失败的核验变成 500，否则前端连原因都拿不到
+    console.error("failed to persist failed-scan log", error);
+  }
 }
 
 export interface TicketFilterOptions {
