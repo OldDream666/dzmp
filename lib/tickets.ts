@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import type { PoolClient } from "pg";
 import { dbQuery, withTransaction } from "@/lib/db";
 import { decideCheckIn, payloadStateFor, type QrVerification } from "@/lib/checkin";
 import { decodePayload, generateQrSecret, QR_MAX_AGE_MS, signQrPayload, verifyQrPayload } from "@/lib/qr";
@@ -62,12 +63,12 @@ export interface IssueTicketInput {
   issuedBy?: string | null;
 }
 
-async function allocateTicketCode() {
+async function allocateTicketCode(client: PoolClient) {
   // 回收池与序列同时被占满时，原写法会无限循环；限制次数后明确报错
   const MAX_ATTEMPTS = 1000;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const recycled = await claimRecycledTicketCode();
-    if (recycled !== null && (await isTicketCodeAvailable(recycled))) {
+    const recycled = await claimRecycledTicketCode(client);
+    if (recycled !== null && (await isTicketCodeAvailable(client, recycled))) {
       return recycled;
     }
 
@@ -75,8 +76,8 @@ async function allocateTicketCode() {
       continue;
     }
 
-    const nextValue = await getNextSequenceTicketCode();
-    if (await isTicketCodeAvailable(nextValue)) {
+    const nextValue = await getNextSequenceTicketCode(client);
+    if (await isTicketCodeAvailable(client, nextValue)) {
       return nextValue;
     }
   }
@@ -84,9 +85,9 @@ async function allocateTicketCode() {
   throw new Error("门票编号分配失败：回收池与序列均无法提供可用编号，请检查 ticket_code_pool 与 ticket_code_seq");
 }
 
-async function getNextSequenceTicketCode() {
+async function getNextSequenceTicketCode(client: PoolClient) {
   try {
-    const result = await dbQuery<{ ticket_code: string }>(
+    const result = await client.query<{ ticket_code: string }>(
       "SELECT nextval('ticket_code_seq')::bigint AS ticket_code"
     );
     const value = result.rows[0]?.ticket_code;
@@ -102,13 +103,13 @@ async function getNextSequenceTicketCode() {
   }
 }
 
-async function isTicketCodeAvailable(code: number) {
-  const result = await dbQuery(`SELECT 1 FROM tickets WHERE ticket_code = $1 LIMIT 1`, [code]);
+async function isTicketCodeAvailable(client: PoolClient, code: number) {
+  const result = await client.query(`SELECT 1 FROM tickets WHERE ticket_code = $1 LIMIT 1`, [code]);
   return result.rowCount === 0;
 }
 
-async function claimRecycledTicketCode() {
-  const result = await dbQuery<{ code: number }>(
+async function claimRecycledTicketCode(client: PoolClient) {
+  const result = await client.query<{ code: number }>(
     `
       WITH candidate AS (
         SELECT code FROM ticket_code_pool ORDER BY code LIMIT 1
@@ -129,12 +130,20 @@ function buildTicketResponse(record: TicketRecord): TicketWithQrPayload {
   };
 }
 
-export async function issueTicket(input: IssueTicketInput): Promise<TicketWithQrPayload> {
+export async function issueTicket(input: IssueTicketInput, client?: PoolClient): Promise<TicketWithQrPayload> {
+  // 允许调用方把发放纳入自己更大的事务（例如领票时要与名单回写保持原子）
+  if (client) {
+    return issueTicketWithClient(client, input);
+  }
+  return withTransaction((tx) => issueTicketWithClient(tx, input));
+}
+
+async function issueTicketWithClient(client: PoolClient, input: IssueTicketInput): Promise<TicketWithQrPayload> {
   const normalizedName = input.studentName.trim();
   const normalizedNumber = input.studentNumber.trim();
   const issuedBy = input.issuedBy?.trim() || null;
 
-  const existing = await dbQuery<TicketRecord>(
+  const existing = await client.query<TicketRecord>(
     `SELECT * FROM tickets WHERE student_number = $1 LIMIT 1`,
     [normalizedNumber]
   );
@@ -142,7 +151,7 @@ export async function issueTicket(input: IssueTicketInput): Promise<TicketWithQr
   const existingRecord = existing.rows[0];
   if (existingRecord) {
     const newSecret = generateQrSecret();
-    const updated = await dbQuery<TicketRecord>(
+    const updated = await client.query<TicketRecord>(
       `
         UPDATE tickets
         SET student_name = $1,
@@ -162,17 +171,36 @@ export async function issueTicket(input: IssueTicketInput): Promise<TicketWithQr
   }
 
   const qrSecret = generateQrSecret();
-  const ticketCode = await allocateTicketCode();
-  const inserted = await dbQuery<TicketRecord>(
-    `
-      INSERT INTO tickets (id, student_name, student_number, status, qr_secret, issued_by, ticket_code)
-      VALUES ($1, $2, $3, 'issued', $4, $5, $6)
-      RETURNING *
-    `,
-    [randomUUID(), normalizedName, normalizedNumber, qrSecret, issuedBy, ticketCode]
-  );
+  const ticketCode = await allocateTicketCode(client);
 
-  return buildTicketResponse(inserted.rows[0]);
+  // 用 SAVEPOINT 隔离唯一冲突：事务一旦报错整体中止，必须先回滚到保存点才能继续查询
+  await client.query("SAVEPOINT issue_ticket");
+  try {
+    const inserted = await client.query<TicketRecord>(
+      `
+        INSERT INTO tickets (id, student_name, student_number, status, qr_secret, issued_by, ticket_code)
+        VALUES ($1, $2, $3, 'issued', $4, $5, $6)
+        RETURNING *
+      `,
+      [randomUUID(), normalizedName, normalizedNumber, qrSecret, issuedBy, ticketCode]
+    );
+    await client.query("RELEASE SAVEPOINT issue_ticket");
+    return buildTicketResponse(inserted.rows[0]);
+  } catch (error) {
+    await client.query("ROLLBACK TO SAVEPOINT issue_ticket");
+    // 并发下同一学号可能被另一请求抢先插入，回读并返回已有票，保持幂等
+    if ((error as { code?: string }).code === "23505") {
+      const raced = await client.query<TicketRecord>(
+        `SELECT * FROM tickets WHERE student_number = $1 LIMIT 1`,
+        [normalizedNumber]
+      );
+      const record = raced.rows[0];
+      if (record) {
+        return buildTicketResponse(record);
+      }
+    }
+    throw error;
+  }
 }
 
 export async function deleteTicket(ticketId: string) {
@@ -186,17 +214,22 @@ export async function deleteTicket(ticketId: string) {
   });
 }
 
-export async function getTicketByStudent(studentName: string, studentNumber: string): Promise<TicketWithQrPayload | null> {
-  const result = await dbQuery<TicketRecord>(
-    `
+export async function getTicketByStudent(
+  studentName: string,
+  studentNumber: string,
+  client?: PoolClient
+): Promise<TicketWithQrPayload | null> {
+  const sql = `
     SELECT * FROM tickets
     WHERE LOWER(student_name) = LOWER($1)
       AND student_number = $2
       AND status <> 'revoked'
     LIMIT 1
-  `,
-    [studentName.trim(), studentNumber.trim()]
-  );
+  `;
+  const params = [studentName.trim(), studentNumber.trim()];
+  const result = client
+    ? await client.query<TicketRecord>(sql, params)
+    : await dbQuery<TicketRecord>(sql, params);
 
   const record = result.rows[0];
   if (!record) {

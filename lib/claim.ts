@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { dbQuery } from "@/lib/db";
+import { dbQuery, withTransaction } from "@/lib/db";
 import { getTicketByStudent, issueTicket, TicketWithQrPayload } from "@/lib/tickets";
 
 interface ClaimantRecord {
@@ -82,39 +82,46 @@ export async function claimTicketForStudent(studentName: string, studentNumber: 
   const normalizedNumber = normalize(studentNumber);
   const normalizedName = normalize(studentName);
 
-  const result = await dbQuery<ClaimantRecord>(
-    `SELECT * FROM ticket_claimants WHERE student_number = $1 LIMIT 1`,
-    [normalizedNumber]
-  );
+  return withTransaction(async (client) => {
+    // 锁住该学生的名单行：同一学号的并发领取（重复点击、超时重试）在这里串行化，
+    // 后到的请求会看到 claimed_ticket_id 已有值，返回「已领取」而不是报唯一冲突
+    const result = await client.query<ClaimantRecord>(
+      `SELECT * FROM ticket_claimants WHERE student_number = $1 LIMIT 1 FOR UPDATE`,
+      [normalizedNumber]
+    );
 
-  const record = result.rows[0];
-  if (!record) {
-    throw new ClaimError("暂未进入领票名单，请联系活动负责人", "not_found");
-  }
-
-  if (!isSameName(record.student_name.trim(), normalizedName)) {
-    throw new ClaimError("姓名与报名信息不匹配，请确认输入", "name_mismatch");
-  }
-
-  if (record.claimed_ticket_id) {
-    const existing = await getTicketByStudent(record.student_name, record.student_number);
-    if (existing) {
-      return { payload: existing, alreadyClaimed: true };
+    const record = result.rows[0];
+    if (!record) {
+      throw new ClaimError("暂未进入领票名单，请联系活动负责人", "not_found");
     }
-  }
 
-  const issued = await issueTicket({
-    studentName: record.student_name,
-    studentNumber: record.student_number,
-    issuedBy: record.origin ?? "自助领票",
+    if (!isSameName(record.student_name.trim(), normalizedName)) {
+      throw new ClaimError("姓名与报名信息不匹配，请确认输入", "name_mismatch");
+    }
+
+    if (record.claimed_ticket_id) {
+      const existing = await getTicketByStudent(record.student_name, record.student_number, client);
+      if (existing) {
+        return { payload: existing, alreadyClaimed: true };
+      }
+    }
+
+    const issued = await issueTicket(
+      {
+        studentName: record.student_name,
+        studentNumber: record.student_number,
+        issuedBy: record.origin ?? "自助领票",
+      },
+      client
+    );
+
+    await client.query(
+      `UPDATE ticket_claimants SET claimed_ticket_id = $1, claimed_at = NOW() WHERE id = $2`,
+      [issued.ticket.id, record.id]
+    );
+
+    return { payload: issued, alreadyClaimed: false };
   });
-
-  await dbQuery(
-    `UPDATE ticket_claimants SET claimed_ticket_id = $1, claimed_at = NOW() WHERE id = $2`,
-    [issued.ticket.id, record.id]
-  );
-
-  return { payload: issued, alreadyClaimed: false };
 }
 
 export async function upsertClaimant(entry: { studentName: string; studentNumber: string; origin?: string | null; metadata?: Record<string, unknown> | null }) {
