@@ -192,16 +192,18 @@ export default function LotteryPage() {
   }, [rolling, pickRandomCandidates, batchSize]);
 
   const startRolling = useCallback(() => {
-    if (!candidates.length) {
-      setStatusMessage("当前没有可抽奖的已入场观众");
+    // 用过滤后的池子判断，避免全员中奖后进入 rolling 却没有任何候选人
+    const nextHighlights = pickRandomCandidates(batchSize);
+    if (!nextHighlights.length) {
+      setStatusMessage("已没有可抽取的观众（全部已中奖或无人入场）");
       return;
     }
     setLockedWinners([]);
     setErrorMessage(null);
     setStatusMessage("抽奖进行中...");
-    setHighlights(pickRandomCandidates(batchSize));
+    setHighlights(nextHighlights);
     setRolling(true);
-  }, [candidates, pickRandomCandidates, batchSize]);
+  }, [pickRandomCandidates, batchSize]);
 
   const stopRolling = useCallback(() => {
     setRolling(false);
@@ -229,8 +231,9 @@ export default function LotteryPage() {
     setConfirming(true);
     setErrorMessage(null);
     const winners = highlights.slice(0, Math.min(batchSize, highlights.length));
+    const recorded: LotteryHistoryEntry[] = [];
+    const recordedIds: string[] = [];
     try {
-      const recorded: LotteryHistoryEntry[] = [];
       for (const winner of winners) {
         const response = await fetch("/api/admin/lottery/result", {
           method: "POST",
@@ -255,15 +258,26 @@ export default function LotteryPage() {
         }
         const result = await response.json();
         recorded.push(result);
+        recordedIds.push(winner.id);
       }
       setRolling(false);
       setLockedWinners(winners);
       setHighlights(winners);
-      setAwardedIds((prev) => [...prev, ...winners.map((winner) => winner.id)]);
+      setAwardedIds((prev) => [...prev, ...recordedIds]);
       setHistory((prev) => [...recorded, ...prev].slice(0, 30));
       setStatusMessage(`已抽取 ${winners.length} 位观众`);
     } catch (error) {
-      setErrorMessage((error as Error).message ?? "记录中奖失败");
+      // 批量中途失败时已写入的不能丢，否则重试会对它们再次提交并必然触发 409
+      if (recordedIds.length) {
+        const succeeded = recorded.map((entry) => entry.ticket);
+        setRolling(false);
+        setLockedWinners(succeeded);
+        setHighlights(succeeded);
+        setAwardedIds((prev) => [...prev, ...recordedIds]);
+        setHistory((prev) => [...recorded, ...prev].slice(0, 30));
+      }
+      const suffix = recordedIds.length ? `（已成功记录 ${recordedIds.length} 位，可按 R 后继续）` : "";
+      setErrorMessage(`${(error as Error).message ?? "记录中奖失败"}${suffix}`);
     } finally {
       setConfirming(false);
     }

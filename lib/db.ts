@@ -4,18 +4,11 @@ import { getServerEnv } from "@/lib/env";
 
 type CachedDbGlobals = {
   pool?: Pool;
-  schemaReady?: Promise<void> | null;
-  isSchemaInitialized?: boolean;
 };
 
-const globalRef = globalThis as typeof globalThis & { __dzmpDb?: CachedDbGlobals };
+const globalRef = globalThis as typeof globalThis & { __dzmpDb: CachedDbGlobals };
 
-if (!globalRef.__dzmpDb) {
-  globalRef.__dzmpDb = {
-    schemaReady: null,
-    isSchemaInitialized: false,
-  };
-}
+globalRef.__dzmpDb ??= {};
 
 const { DATABASE_URL } = getServerEnv();
 
@@ -58,174 +51,6 @@ pool.on("remove", () => {
 });
 
 globalRef.__dzmpDb.pool = pool;
-
-let schemaReady = globalRef.__dzmpDb.schemaReady ?? null;
-let isSchemaInitialized = globalRef.__dzmpDb.isSchemaInitialized ?? false;
-
-const SCHEMA_VERSION = Number(process.env.DB_SCHEMA_VERSION ?? 1);
-
-export async function ensureSchema() {
-  if (isSchemaInitialized) return;
-
-  if (!schemaReady) {
-    schemaReady = (async () => {
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
-
-        // ensure schema_versions table exists and get current version
-        await client.query(`
-          CREATE TABLE IF NOT EXISTS schema_versions (
-            version INTEGER PRIMARY KEY,
-            applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-          );
-        `);
-
-        const res = await client.query(`SELECT version FROM schema_versions ORDER BY version DESC LIMIT 1;`);
-        const currentVersion = res.rows[0]?.version ?? 0;
-
-        if (currentVersion < SCHEMA_VERSION) {
-          // 原始 schema SQL（保持不变）
-          await client.query(`
-            CREATE TABLE IF NOT EXISTS tickets (
-              id UUID PRIMARY KEY,
-              student_name TEXT NOT NULL,
-              student_number TEXT NOT NULL UNIQUE,
-              status TEXT NOT NULL DEFAULT 'issued',
-              qr_secret TEXT NOT NULL,
-              issued_by TEXT,
-              issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-              updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-              checked_in_at TIMESTAMPTZ,
-              checked_in_gate TEXT,
-              checked_in_verifier TEXT
-            );
-
-            ALTER TABLE tickets DROP COLUMN IF EXISTS seat;
-
-            CREATE SEQUENCE IF NOT EXISTS ticket_code_seq
-              START 20260000
-              MINVALUE 20260000
-              MAXVALUE 20269999
-              NO CYCLE;
-
-            ALTER TABLE tickets
-              ADD COLUMN IF NOT EXISTS ticket_code BIGINT UNIQUE;
-            ALTER TABLE tickets
-              ADD COLUMN IF NOT EXISTS checked_in_verifier TEXT;
-
-            CREATE INDEX IF NOT EXISTS idx_tickets_ticket_code ON tickets(ticket_code);
-
-            UPDATE tickets
-              SET ticket_code = nextval('ticket_code_seq')
-              WHERE ticket_code IS NULL;
-
-            CREATE TABLE IF NOT EXISTS ticket_code_pool (
-              code BIGINT PRIMARY KEY
-            );
-
-            CREATE OR REPLACE FUNCTION recycle_ticket_code() RETURNS trigger AS $$
-            BEGIN
-              IF OLD.ticket_code IS NULL THEN
-                IF TG_OP = 'DELETE' THEN
-                  RETURN OLD;
-                ELSE
-                  RETURN NEW;
-                END IF;
-              END IF;
-
-              INSERT INTO ticket_code_pool(code)
-              VALUES (OLD.ticket_code)
-              ON CONFLICT DO NOTHING;
-
-              IF TG_OP = 'DELETE' THEN
-                RETURN OLD;
-              ELSE
-                RETURN NEW;
-              END IF;
-            END;
-            $$ LANGUAGE plpgsql;
-
-            DROP TRIGGER IF EXISTS recycle_ticket_code_on_update ON tickets;
-            CREATE TRIGGER recycle_ticket_code_on_update
-              BEFORE UPDATE OF ticket_code ON tickets
-              FOR EACH ROW
-              WHEN (OLD.ticket_code IS DISTINCT FROM NEW.ticket_code)
-              EXECUTE FUNCTION recycle_ticket_code();
-
-            DROP TRIGGER IF EXISTS recycle_ticket_code_on_delete ON tickets;
-            CREATE TRIGGER recycle_ticket_code_on_delete
-              BEFORE DELETE ON tickets
-              FOR EACH ROW
-              EXECUTE FUNCTION recycle_ticket_code();
-
-            CREATE TABLE IF NOT EXISTS checkins (
-              id UUID PRIMARY KEY,
-              ticket_id UUID NOT NULL REFERENCES tickets(id),
-              gate TEXT,
-              verifier TEXT,
-              scanned_payload TEXT,
-              result TEXT NOT NULL,
-              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_tickets_student_number ON tickets(student_number);
-            CREATE INDEX IF NOT EXISTS idx_checkins_ticket_id ON checkins(ticket_id);
-
-            CREATE TABLE IF NOT EXISTS lottery_results (
-              id UUID PRIMARY KEY,
-              ticket_id UUID NOT NULL REFERENCES tickets(id),
-              prize_label TEXT,
-              operator TEXT,
-              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            );
-
-            DROP INDEX IF EXISTS idx_lottery_ticket_id;
-            CREATE INDEX IF NOT EXISTS idx_lottery_ticket_id ON lottery_results(ticket_id);
-            CREATE INDEX IF NOT EXISTS idx_lottery_created_at ON lottery_results(created_at DESC);
-
-            CREATE TABLE IF NOT EXISTS ticket_claimants (
-              id UUID PRIMARY KEY,
-              student_name TEXT NOT NULL,
-              student_number TEXT NOT NULL UNIQUE,
-              origin TEXT,
-              metadata JSONB,
-              imported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-              claimed_ticket_id UUID REFERENCES tickets(id),
-              claimed_at TIMESTAMPTZ
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_claimants_student_number ON ticket_claimants(student_number);
-            ALTER TABLE ticket_claimants DROP CONSTRAINT IF EXISTS ticket_claimants_claimed_ticket_id_fkey;
-            ALTER TABLE ticket_claimants
-              ADD CONSTRAINT ticket_claimants_claimed_ticket_id_fkey
-              FOREIGN KEY (claimed_ticket_id)
-              REFERENCES tickets(id)
-              ON DELETE SET NULL;
-          `);
-
-          await client.query(`INSERT INTO schema_versions (version) VALUES ($1) ON CONFLICT DO NOTHING;`, [SCHEMA_VERSION]);
-        }
-
-        await client.query("COMMIT");
-
-        isSchemaInitialized = true;
-        if (globalRef.__dzmpDb) globalRef.__dzmpDb.isSchemaInitialized = true;
-      } catch (err) {
-        await client.query("ROLLBACK");
-        schemaReady = null;
-        if (globalRef.__dzmpDb) globalRef.__dzmpDb.schemaReady = null;
-        throw err;
-      } finally {
-        client.release();
-      }
-    })();
-
-    if (globalRef.__dzmpDb) globalRef.__dzmpDb.schemaReady = schemaReady;
-  }
-
-  return schemaReady;
-}
 
 function isConnectionError(error: unknown): boolean {
   const e = (error as Record<string, unknown>) ?? {};
@@ -302,8 +127,9 @@ export async function withTransaction<T>(
   for (let attempt = 0; attempt < retryCount; attempt++) {
     const client = await pool.connect();
     try {
-      await client.query(`SET TRANSACTION ISOLATION LEVEL ${isolationLevel}`);
+      // 隔离级别必须在 BEGIN 之后设置，放在事务外只会得到一条 WARNING 而不生效
       await client.query("BEGIN");
+      await client.query(`SET TRANSACTION ISOLATION LEVEL ${isolationLevel}`);
       const value = await handler(client);
       await client.query("COMMIT");
       return value;

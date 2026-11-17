@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { dbQuery, withTransaction } from "@/lib/db";
-import { decideCheckIn, type QrVerification } from "@/lib/checkin";
+import { decideCheckIn, payloadStateFor, type QrVerification } from "@/lib/checkin";
 import { decodePayload, generateQrSecret, QR_MAX_AGE_MS, signQrPayload, verifyQrPayload } from "@/lib/qr";
 
 export type TicketStatus = "issued" | "revoked" | "checked_in";
@@ -246,9 +246,11 @@ export async function checkInTicket(
     }
   }
 
+  const payloadState = payloadStateFor(ticketId !== null, verification);
+
   const decision = decideCheckIn(
     ticket ? { status: ticket.status, checkedInAt: ticket.checked_in_at } : null,
-    verification
+    payloadState
   );
 
   if (!decision.success || !ticket) {
@@ -291,10 +293,16 @@ export async function checkInTicket(
   });
 
   if (!updated) {
+    // 条件更新没命中：说明这张票在本次核验期间已被其他闸口核验或已撤销
     const latest = await getTicketById(ticket.id);
-    const reason = latest?.checked_in_at ? "门票已核验" : "门票已被撤销";
-    await logFailedScan(ticket.id, auditPayload, gateValue, verifierValue, "already_checked_in");
-    return { success: false, reason, ticket: latest ? mapTicket(latest) : null };
+    const wasCheckedIn = Boolean(latest?.checked_in_at);
+    const auditReason = wasCheckedIn ? "already_checked_in" : "revoked";
+    await logFailedScan(ticket.id, auditPayload, gateValue, verifierValue, auditReason);
+    return {
+      success: false,
+      reason: wasCheckedIn ? "门票已核验" : "门票已被撤销",
+      ticket: latest ? mapTicket(latest) : null,
+    };
   }
 
   return { success: true, ticket: mapTicket(updated) };
@@ -356,7 +364,7 @@ export async function listTickets(options: TicketFilterOptions = {}): Promise<Ti
     `
     SELECT * FROM tickets
     WHERE ($1::text IS NULL OR student_number ILIKE $1 OR student_name ILIKE $1)
-    ORDER BY issued_at DESC
+    ORDER BY issued_at DESC, id ASC
     LIMIT $2 OFFSET $3
   `,
     [searchTerm, limit, offset]
@@ -390,7 +398,7 @@ export async function getAllTickets(search?: string | null): Promise<PublicTicke
     `
     SELECT * FROM tickets
     WHERE ($1::text IS NULL OR student_number ILIKE $1 OR student_name ILIKE $1)
-    ORDER BY issued_at DESC
+    ORDER BY issued_at DESC, id ASC
   `,
     [searchTerm]
   );

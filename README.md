@@ -78,7 +78,7 @@
 npm run migrate
 ```
 
-项目同时保留 `lib/ensureSchema()` 以供手动/调试使用，但默认查询路径不再自动触发 schema 初始化。
+数据库 schema 以 `migrations/` 下的脚本为唯一来源，运行时不再自动建表。
 
 ### 门票编号分配
 

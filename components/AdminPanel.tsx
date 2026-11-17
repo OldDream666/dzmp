@@ -826,13 +826,13 @@ export function AdminPanel() {
               </label>
             </div>
             {bulkFeedback && (
-          <p
-            role={bulkFeedback.tone === "error" ? "alert" : "status"}
-            className={`mt-3 text-sm ${bulkFeedback.tone === "error" ? "text-red-600" : "text-emerald-700"}`}
-          >
-            {bulkFeedback.message}
-          </p>
-        )}
+              <p
+                role={bulkFeedback.tone === "error" ? "alert" : "status"}
+                className={`mt-3 text-sm ${bulkFeedback.tone === "error" ? "text-red-600" : "text-emerald-700"}`}
+              >
+                {bulkFeedback.message}
+              </p>
+            )}
             {!!bulkFailures.length && (
               <ul className="mt-3 space-y-1 text-xs text-red-600">
                 {bulkFailures.slice(0, 5).map((failure) => (
