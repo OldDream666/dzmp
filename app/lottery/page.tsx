@@ -1,6 +1,6 @@
 "use client";
 
-import { Dispatch, SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Dispatch, SetStateAction, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 interface PublicTicketLite {
   id: string;
@@ -45,7 +45,7 @@ export default function LotteryPage() {
   const [confirming, setConfirming] = useState(false);
   const [showControls, setShowControls] = useState(false);
   const [batchSize, setBatchSize] = useState(1);
-  const rollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const rollFrameRef = useRef<number | null>(null);
   
 
   const handleUnauthorized = useCallback(() => {
@@ -174,19 +174,30 @@ export default function LotteryPage() {
 
   useEffect(() => {
     if (!rolling) {
-      if (rollTimerRef.current) {
-        clearInterval(rollTimerRef.current);
-        rollTimerRef.current = null;
+      if (rollFrameRef.current !== null) {
+        cancelAnimationFrame(rollFrameRef.current);
+        rollFrameRef.current = null;
       }
       return;
     }
-    rollTimerRef.current = setInterval(() => {
-      setHighlights(pickRandomCandidates(batchSize));
-    }, 80);
+
+    // 用 requestAnimationFrame 而不是 setInterval：帧率跟随屏幕刷新，
+    // 标签页不可见时浏览器会自动暂停回调，省去后台无谓的重绘。
+    const FRAME_MS = 80;
+    let last = 0;
+    const tick = (now: number) => {
+      if (now - last >= FRAME_MS) {
+        last = now;
+        setHighlights(pickRandomCandidates(batchSize));
+      }
+      rollFrameRef.current = requestAnimationFrame(tick);
+    };
+    rollFrameRef.current = requestAnimationFrame(tick);
+
     return () => {
-      if (rollTimerRef.current) {
-        clearInterval(rollTimerRef.current);
-        rollTimerRef.current = null;
+      if (rollFrameRef.current !== null) {
+        cancelAnimationFrame(rollFrameRef.current);
+        rollFrameRef.current = null;
       }
     };
   }, [rolling, pickRandomCandidates, batchSize]);
@@ -447,40 +458,7 @@ export default function LotteryPage() {
               </div>
             </div>
 
-            <div className="flex h-full min-h-0 flex-col rounded-3xl border border-white/10 bg-white/5 p-8 backdrop-blur lg:p-10">
-              <h3 className="text-2xl font-semibold text-white">中奖墙</h3>
-              <div className="mt-4 flex-1 pr-2 min-h-0 max-h-full overflow-hidden">
-                {history.length === 0 && <p className="text-sm text-white/50">暂无记录</p>}
-                {history.length > 0 && (
-                  <div className="scroll-loop" style={{ "--scroll-duration": `${scrollDuration}s` } as StyleWithCustomVars}>
-                    <div className="scroll-loop__inner">
-                      {history.map((entry) => (
-                        <div key={entry.id} className="rounded-2xl border history-card px-5 py-4">
-                          <p className="text-lg font-semibold text-white">{entry.ticket.studentName}</p>
-                          <p className="text-base text-white/70">{entry.ticket.studentNumber}</p>
-                          <p className="text-xs text-white/50">门票 {entry.ticket.ticketCode ?? "-"}</p>
-                          <div className="mt-2 flex items-center justify-between text-xs lottery-sub">
-                            <span>{entry.prizeLabel ?? prizeLabel}</span>
-                            <span>{new Date(entry.createdAt).toLocaleTimeString("zh-CN", { hour12: false })}</span>
-                          </div>
-                        </div>
-                      ))}
-                      {history.map((entry) => (
-                        <div key={`${entry.id}-dup`} className="rounded-2xl border history-card px-5 py-4">
-                          <p className="text-lg font-semibold text-white">{entry.ticket.studentName}</p>
-                          <p className="text-base text-white/70">{entry.ticket.studentNumber}</p>
-                          <p className="text-xs text-white/50">门票 {entry.ticket.ticketCode ?? "-"}</p>
-                          <div className="mt-2 flex items-center justify-between text-xs lottery-sub">
-                            <span>{entry.prizeLabel ?? prizeLabel}</span>
-                            <span>{new Date(entry.createdAt).toLocaleTimeString("zh-CN", { hour12: false })}</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+            <WinnerWall history={history} scrollDuration={scrollDuration} prizeLabel={prizeLabel} />
           </section>
         )}
       </div>
@@ -544,6 +522,62 @@ function VerifyCard({ verifying, tokenInput, onTokenChange, onSubmit, error }: {
     </form>
   );
 }
+
+interface WinnerWallProps {
+  history: LotteryHistoryEntry[];
+  scrollDuration: number;
+  prizeLabel: string;
+}
+
+/**
+ * 中奖墙单独拆成 memo 组件。
+ * 滚动抽奖时每 80ms 会更新一次 highlights，若不隔离，这面墙（30 条记录 × 2 份用于
+ * 无缝滚动）会跟着一起重渲染，且每张卡片都会重新执行 toLocaleTimeString ——
+ * 实测每秒约 750 次 Intl 格式化，开销比滚动动画本身还大。
+ * 现在时间文案只在 history 或奖项变化时计算一次。
+ */
+const WinnerWall = memo(function WinnerWall({ history, scrollDuration, prizeLabel }: WinnerWallProps) {
+  const entries = useMemo(
+    () =>
+      history.map((entry) => ({
+        id: entry.id,
+        name: entry.ticket.studentName,
+        number: entry.ticket.studentNumber,
+        code: entry.ticket.ticketCode ?? "-",
+        prize: entry.prizeLabel ?? prizeLabel,
+        time: new Date(entry.createdAt).toLocaleTimeString("zh-CN", { hour12: false }),
+      })),
+    [history, prizeLabel]
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-col rounded-3xl border border-white/10 bg-white/5 p-8 backdrop-blur lg:p-10">
+      <h3 className="text-2xl font-semibold text-white">中奖墙</h3>
+      <div className="mt-4 flex-1 pr-2 min-h-0 max-h-full overflow-hidden">
+        {entries.length === 0 && <p className="text-sm text-white/50">暂无记录</p>}
+        {entries.length > 0 && (
+          <div className="scroll-loop" style={{ "--scroll-duration": `${scrollDuration}s` } as StyleWithCustomVars}>
+            <div className="scroll-loop__inner">
+              {[0, 1].map((copy) =>
+                entries.map((entry) => (
+                  <div key={`${entry.id}-${copy}`} className="rounded-2xl border history-card px-5 py-4">
+                    <p className="text-lg font-semibold text-white">{entry.name}</p>
+                    <p className="text-base text-white/70">{entry.number}</p>
+                    <p className="text-xs text-white/50">门票 {entry.code}</p>
+                    <div className="mt-2 flex items-center justify-between text-xs lottery-sub">
+                      <span>{entry.prize}</span>
+                      <span>{entry.time}</span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
 
 interface ControlPanelProps {
   onClose: () => void;

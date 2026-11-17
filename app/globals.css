@@ -78,6 +78,18 @@ body {
   to { transform: translateY(-50%); }
 }
 
+/* 尊重系统的「减少动态效果」偏好：无限滚动对部分观众会造成眩晕，
+   此时改为静态展示（内容仍在，可手动滚动查看）。 */
+@media (prefers-reduced-motion: reduce) {
+  .scroll-loop {
+    overflow-y: auto;
+  }
+  .scroll-loop__inner {
+    animation: none;
+    will-change: auto;
+  }
+}
+
 /* Lottery theme colors */
 .lottery-accent {
   color: #FFD580; /* warm gold */

@@ -1,20 +1,11 @@
-"use client";
-
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { EntryLoader } from "@/components/EntryLoader";
 import { TicketLookup } from "@/components/TicketLookup";
 import Countdown from "@/components/Countdown";
 
 const BACKGROUND_URL = "/pic/background.webp";
 const LOGO_URL = "/pic/logo-quqiu.webp";
 const PROGRAM_URL = "/pic/program-list.webp";
-
-// 入场遮罩只承担视觉过渡，不再充当加载门闸：
-// 页面内容始终正常渲染，遮罩最多停留 LOADER_MAX_MS 后自动淡出，
-// 不再等待全部图片与字体，避免网络慢时卡在「加载中」。
-const LOADER_MAX_MS = 1200;
-const LOADER_MIN_MS = 300;
-const LOADER_FADE_MS = 400;
 
 const ACTIVITY_TOPIC = "马到成工，共赴新元"; // 活动主题文本
 const ACTIVITY_INTRODUCTION = "“马到成工，共赴新元”——在这新旧交替的璀璨之夜，让我们用跃动的音符、飞扬的舞步、真挚的剧幕与温暖的互动，串联起属于2026的闪光记忆。诚邀你与全校师生携手，在倒计时的欢呼中点亮星空，于祝福声里共迎崭新的年岁，一同开启充满希望的明天！"; // 活动介绍文本
@@ -24,43 +15,6 @@ const ACTIVITY_LOCATION = "成都工业学院学生活动中心演播厅"; // �
 const ACTIVITY_CHAT = "活动QQ群 · 1074370976"; // 活动咨询文本
 
 export default function Home() {
-  const [loaderMounted, setLoaderMounted] = useState(true);
-  const [loaderExiting, setLoaderExiting] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const startedAt = Date.now();
-
-    const beginExit = () => {
-      if (cancelled) return;
-      setLoaderExiting(true);
-      timers.push(
-        setTimeout(() => {
-          if (!cancelled) setLoaderMounted(false);
-        }, LOADER_FADE_MS)
-      );
-    };
-
-    // 硬上限：无论资源是否就绪，到点就开始淡出
-    timers.push(setTimeout(beginExit, LOADER_MAX_MS));
-
-    // 字体就绪可提前淡出（顺带盖住 swap 带来的字形切换），
-    // 但保证至少展示 LOADER_MIN_MS，避免一闪而过
-    document.fonts?.ready
-      ?.then(() => {
-        if (cancelled) return;
-        const remaining = Math.max(0, LOADER_MIN_MS - (Date.now() - startedAt));
-        timers.push(setTimeout(beginExit, remaining));
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-      timers.forEach(clearTimeout);
-    };
-  }, []);
-
   return (
     <>
       <main
@@ -156,50 +110,7 @@ export default function Home() {
       </div>
       </main>
 
-      {loaderMounted && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed inset-0 z-50 flex items-center justify-center bg-white text-[#7a0000] transition-opacity duration-300 ${
-            loaderExiting ? "opacity-0" : "opacity-100"
-          }`}
-        >
-          <div className="flex flex-col items-center gap-4">
-            <div className="relative overflow-hidden rounded-full bg-[#fff6db] px-6 py-4 shadow-inner shadow-[#f2cda4]">
-              <Image src={LOGO_URL} alt="曲秋书院" width={180} height={54} priority className="h-12 w-auto" />
-              <span className="loader-sweep" aria-hidden />
-            </div>
-            <p className="text-sm font-medium">正在准备门票页面…</p>
-          </div>
-          <style jsx>{`
-            .loader-sweep {
-              position: absolute;
-              inset: 0;
-              background: linear-gradient(
-                90deg,
-                rgba(255, 255, 255, 0) 0%,
-                rgba(255, 255, 255, 0.85) 50%,
-                rgba(255, 255, 255, 0) 100%
-              );
-              animation: loader-sweep 1.1s ease-in-out infinite;
-            }
-            @keyframes loader-sweep {
-              0% {
-                transform: translateX(-105%);
-              }
-              100% {
-                transform: translateX(105%);
-              }
-            }
-            @media (prefers-reduced-motion: reduce) {
-              .loader-sweep {
-                animation: none;
-                opacity: 0;
-              }
-            }
-          `}</style>
-        </div>
-      )}
+      <EntryLoader />
     </>
   );
 }
