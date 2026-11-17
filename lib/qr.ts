@@ -33,13 +33,13 @@ export function signQrPayload(ticketId: string, qrSecret: string, timestamp = Da
   return encodePayload({ ticketId, ts: timestamp, sig });
 }
 
-export function verifyQrPayload(value: EncodedQrPayload, qrSecret: string) {
+export function verifyQrPayload(value: EncodedQrPayload, qrSecret: string, now: number = Date.now()) {
   const payload = decodePayload(value);
   const expected = createHmac("sha256", qrSecret)
     .update(`${payload.ticketId}:${payload.ts}`)
     .digest("base64url");
 
-  const isFresh = Date.now() - payload.ts <= QR_MAX_AGE_MS;
+  const isFresh = now - payload.ts <= QR_MAX_AGE_MS;
   const isValid = expected === payload.sig;
 
   return {
