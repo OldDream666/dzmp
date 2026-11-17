@@ -1,6 +1,6 @@
 ---
 feature: upgrade-next-node
-status: designed
+status: delivered
 updated: 2026-11-17
 source: upgrade/next-16.4-node-26
 ---
@@ -8,6 +8,16 @@ source: upgrade/next-16.4-node-26
 # Next.js 与 Node.js 运行时升级
 
 ## Report
+
+**What was built** — Next.js `16.0.10` → `16.4.6`，`eslint-config-next` 同步到同版本，`@types/node` `^20` → `^26`；新增 `.nvmrc` 固定 `26.13.1`，`package.json` 声明 `engines.node: ">=20.9.0"`；本机系统级 Node 由 `24.21.0` 升到 `26.13.1`。因新版 React Hooks 规则暴露了 7 处既有反模式（`react-hooks/set-state-in-effect` 6 处、`react-hooks/preserve-manual-memoization` 1 处），一并做了等价重构，涉及 `app/lottery/page.tsx`、`components/AdminPanel.tsx`、`components/TicketLookup.tsx`：数据加载移回事件边界、派生状态改为渲染期计算、localStorage 读取改用 `useSyncExternalStore`、删除无收益的 `useCallback`。服务端逻辑、API 契约与数据库 schema 均未改动。
+
+**Verification** — 全部在 Node `v26.13.1` / npm `11.20.0` 上执行：
+
+- `npm ci`：PASS（474 packages，无 ERESOLVE）
+- `npx tsc --noEmit`：PASS（exit 0）
+- `npx eslint`：1 error + 4 warnings，与升级前基线逐条一致、无新增；唯一 error 为 `app/lottery/page.tsx` 的 `no-explicit-any`（`PRE-EXISTING`，按约定不修）
+- `npm run build`：PASS（exit 0，构建输出路由表与升级前一致）
+- 生产产物冒烟：`next start` 后 `/` 与 `/claim` 均返回 200 并渲染出预期中文内容。登录态与数据库相关页面未冒烟（需真实 `DATABASE_URL`），其正确性由类型检查、构建与代码审查覆盖。
 
 ## [S1] Problem
 
@@ -55,7 +65,7 @@ Next.js 16.4.6 的约束已核实：`engines.node` 为 `>=20.9.0`，`peerDepende
 3. `npm run lint` —— 静态检查。
 4. `npm run build` —— 生产构建，这是升级最关键的一道门：它会真实跑通 App Router 的编译、路由收集与静态生成。
 
-已确定的既有基线（升级前在 Node 24.21.0 上实测）：`tsc` 通过；`npm run lint` **失败**，1 error 位于 `app/lottery/page.tsx:433`（`@typescript-eslint/no-explicit-any`），另有 5 条 warning。该 error 与本次升级无关，按约定**不修**，验证中标记为 `PRE-EXISTING`，判定标准是「升级后 lint 结果与基线逐条一致，无新增」而非「lint 通过」。
+已确定的既有基线（升级前在 Node 24.21.0 上于主工作区实测）：`tsc` 通过；`npm run lint` **失败**，1 error 位于 `app/lottery/page.tsx:433`（`@typescript-eslint/no-explicit-any`），另有 5 条 warning。其中 1 条来自 `scripts/lookup-load-test.js`，而 `/scripts` 被 `.gitignore` 忽略、不存在于 worktree，故受版本控制文件的基线实为 **1 error + 4 warning**；判定时以这 4 条为准。该 error 与本次升级无关，按约定**不修**，验证中标记为 `PRE-EXISTING`，判定标准是「升级后 lint 结果与基线逐条一致，无新增」而非「lint 通过」。
 
 Node 26.13.1 直接升级本机系统级 Node（原为 `D:\Program Files\nodejs` 下的 24.21.0）。安装方式为官方签名 MSI（`node-v26.13.1-x64.msi`，签发者 OpenJS Foundation，签名状态 Valid）。该目录 ACL 对当前用户只有 `ReadAndExecute`，无法免提权写入，因此安装需管理员权限，属于用户侧操作，已由用户完成。最终验证全部在 `v26.13.1` / npm `11.20.0` 上执行。
 
@@ -77,14 +87,15 @@ Node 26.13.1 直接升级本机系统级 Node（原为 `D:\Program Files\nodejs`
 
 ## Tasks
 
-- [ ] T1: 更新 `.nvmrc` 与 `package.json`（next、eslint-config-next、@types/node、engines）— acceptance: 三个依赖版本声明与 S2.1 一致，`.nvmrc` 内容为 `26.13.1`（covers: S2.1, S2.3）
-- [ ] T2: 重新生成 `package-lock.json` 并在 Node 26.13.1 上 `npm ci` 成功 — acceptance: `npm ls next` 显示 16.4.6，安装无 ERESOLVE 报错（covers: S2.2, S2.4）
-- [ ] T3: 在 Node 26.13.1 上执行 `tsc --noEmit` — acceptance: 退出码 0，无类型错误（covers: S2.4）
-- [ ] T4: 在 Node 26.13.1 上执行 `npm run lint` — acceptance: 输出与既有基线逐条一致（1 error `app/lottery/page.tsx:433` + 5 warning），无新增（covers: S2.4）
-- [ ] T5: 在 Node 26.13.1 上执行 `npm run build` — acceptance: 构建成功，所有路由完成编译与静态生成（covers: S2.4）
-- [ ] T6: 修复新版规则暴露的 7 个 lint error — acceptance: `npm run lint` 结果与既有基线一致，仅剩 `app/lottery/page.tsx` 的 1 个 `no-explicit-any`，且行为等价（covers: S2.5）
+- [x] T1: 更新 `.nvmrc` 与 `package.json`（next、eslint-config-next、@types/node、engines）— acceptance: 三个依赖版本声明与 S2.1 一致，`.nvmrc` 内容为 `26.13.1`（covers: S2.1, S2.3）
+- [x] T2: 重新生成 `package-lock.json` 并在 Node 26.13.1 上 `npm ci` 成功 — acceptance: `npm ls next` 显示 16.4.6，安装无 ERESOLVE 报错（covers: S2.2, S2.4）
+- [x] T3: 在 Node 26.13.1 上执行 `tsc --noEmit` — acceptance: 退出码 0，无类型错误（covers: S2.4）
+- [x] T4: 在 Node 26.13.1 上执行 `npm run lint` — acceptance: 输出与既有基线逐条一致（受版本控制文件的基线为 1 error + 4 warning，见 S2.4），无新增（covers: S2.4）
+- [x] T5: 在 Node 26.13.1 上执行 `npm run build` — acceptance: 构建成功，所有路由完成编译与静态生成（covers: S2.4）
+- [x] T6: 修复新版规则暴露的 7 个 lint error — acceptance: `npm run lint` 结果与既有基线一致，仅剩 `app/lottery/page.tsx` 的 1 个 `no-explicit-any`，且行为等价（covers: S2.5）
 
 ## Journey log
 
 - 依赖升级本身顺利（无 ERESOLVE、无 peer 冲突），但 `eslint-config-next` 16.4.6 引入的 React Compiler 规则把既有代码里 7 处反模式从「不报」变成「error」。原定验收标准是「lint 与基线逐条一致」，因此这成为一个方案未预见的取舍点，已按用户决定当场修复。可迁移的教训：升级 lint 相关包时，规则集本身会移动质量基线，方案里必须把「基线」定义成具体条目而不是「lint 通过」这种常量假设。
 - `TicketLookup` 的 localStorage 恢复原本用 effect 写入 state。若简单改为 `useState` 惰性初始化，会与静态预渲染的 HTML 不一致，在学生端首页产生 hydration 报错。最终采用 `useSyncExternalStore` 读取外部存储并在渲染期派生，既不触发级联渲染也不破坏 hydration。
+- 独立审查抓到一个由这次重构引入的真实回归：最初用「存在 `error` 就抑制缓存票」的写法，导致仅靠缓存恢复的票在「刷新二维码失败」时整张消失（旧实现中票在 state 里，出错仍保留）。修法是给 state 增加 `invalidated` 字段，只在 `lookup` 判定无票时置位，`refreshQr` 失败只写 `error`。教训：用错误状态去抑制派生值时，必须枚举所有写 `error` 的路径，否则会连坐清掉本该保留的兜底数据。同理，`selectedIds` 最初改为 `useMemo` 派生虽消除了 effect，却让跨页勾选产生「复活」语义偏差，最终回到普通 state 并在列表加载处 prune，才与旧行为真正等价。
