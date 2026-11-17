@@ -37,7 +37,6 @@
 	ADMIN_API_TOKEN=管理员后台登录口令
 	CHECKIN_API_TOKEN=检票端登录口令
 	LOTTERY_API_TOKEN=抽奖端登录口令
-	QR_SIGNING_SECRET=至少16字节的随机字符串
 	SESSION_SECRET=至少32字节的随机字符串
 	```
 
@@ -59,7 +58,13 @@
 
 请在部署前通过迁移脚本显式创建/升级数据库 schema：
 
-- 使用 `npm run migrate` 在本地或 CI 中执行 migrations/001_init_schema.sql（推荐），以确保表和索引在运行时之前就位。
+- 使用 `npm run migrate` 按文件名顺序执行 `migrations/` 下的全部脚本（推荐）。已执行过的版本会记录在 `schema_versions` 表中并自动跳过，可安全重复执行；连接串取自 `DATABASE_URL`（该命令会同时加载根目录的 `.env`）。
+
+当前迁移：
+
+- `001_init_schema.sql`：初始表结构、票号序列与编号回收触发器
+- `002_checkins_allow_null_ticket.sql`：放宽 `checkins.ticket_id` 为可空，使未匹配门票的失败扫描能够落库
+- `003_lottery_unique_ticket.sql`：清理重复中奖记录并为 `lottery_results.ticket_id` 建立唯一索引
 
 - `tickets`：门票主表（姓名、学号/工号、状态、二维码密钥、核验信息等）
 - `checkins`：检票日志（闸口、检票员、扫描原文、结果）
@@ -109,11 +114,11 @@ npm run migrate
 
 - 每张票生成独立 `qr_secret`，二维码内容包含 `ticketId + 时间戳 + HMAC`，单次有效期 30 秒，二维码过期后客户端会立即自动刷新。
 - 检票端会根据闸口、检票员信息写入日志，并对过期、撤销、重复使用等场景给出提示。
-- 建议将 `ADMIN_API_TOKEN` 与 `QR_SIGNING_SECRET` 存储在安全的密钥管理系统，并定期轮换。
+- 建议将三个端口令与 `SESSION_SECRET` 存储在安全的密钥管理系统，并定期轮换。
 
 ## 部署建议
 
-- Node.js 20+ 运行环境，配置 `DATABASE_URL`、`ADMIN_API_TOKEN`、`QR_SIGNING_SECRET`。
+- Node.js 20+ 运行环境，配置 `DATABASE_URL`、三个端口令与 `SESSION_SECRET`。
 - PostgreSQL 建议开启 SSL（`.env.example` 中提供样例），并做好自动备份。
 - 结合 Vercel/自建服务器部署时，可将管理端与检票端路径限制在校园网或 VPN 环境，进一步提升安全性。
 

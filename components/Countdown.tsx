@@ -41,9 +41,7 @@ export default function Countdown({ target }: CountdownProps) {
   // - Else: show "SS秒"
 
   const showDays = days > 0;
-  const showHours = !showDays && hours > 0;
   const showMinutesOnly = !showDays && hours === 0 && minutes > 0;
-  const showSecondsOnly = !showDays && hours === 0 && minutes === 0;
 
   return (
     <div className="inline-flex flex-col items-center rounded-xl bg-white/90 px-3 py-2 text-sm font-semibold text-[#7a0000] shadow-sm">

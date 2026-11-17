@@ -63,7 +63,9 @@ export interface IssueTicketInput {
 }
 
 async function allocateTicketCode() {
-  while (true) {
+  // 回收池与序列同时被占满时，原写法会无限循环；限制次数后明确报错
+  const MAX_ATTEMPTS = 1000;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const recycled = await claimRecycledTicketCode();
     if (recycled !== null && (await isTicketCodeAvailable(recycled))) {
       return recycled;
@@ -78,6 +80,8 @@ async function allocateTicketCode() {
       return nextValue;
     }
   }
+
+  throw new Error("门票编号分配失败：回收池与序列均无法提供可用编号，请检查 ticket_code_pool 与 ticket_code_seq");
 }
 
 async function getNextSequenceTicketCode() {
@@ -172,12 +176,14 @@ export async function issueTicket(input: IssueTicketInput): Promise<TicketWithQr
 }
 
 export async function deleteTicket(ticketId: string) {
-  await dbQuery(`DELETE FROM lottery_results WHERE ticket_id = $1`, [ticketId]);
-  await dbQuery(`DELETE FROM checkins WHERE ticket_id = $1`, [ticketId]);
-  await dbQuery(`DELETE FROM ticket_claimants WHERE claimed_ticket_id = $1`, [ticketId]);
-  const result = await dbQuery<TicketRecord>(`DELETE FROM tickets WHERE id = $1 RETURNING *`, [ticketId]);
-  const record = result.rows[0];
-  return record ? mapTicket(record) : null;
+  return withTransaction(async (client) => {
+    await client.query(`DELETE FROM lottery_results WHERE ticket_id = $1`, [ticketId]);
+    await client.query(`DELETE FROM checkins WHERE ticket_id = $1`, [ticketId]);
+    await client.query(`DELETE FROM ticket_claimants WHERE claimed_ticket_id = $1`, [ticketId]);
+    const result = await client.query<TicketRecord>(`DELETE FROM tickets WHERE id = $1 RETURNING *`, [ticketId]);
+    const record = result.rows[0];
+    return record ? mapTicket(record) : null;
+  });
 }
 
 export async function getTicketByStudent(studentName: string, studentNumber: string): Promise<TicketWithQrPayload | null> {

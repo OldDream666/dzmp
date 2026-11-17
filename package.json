@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "migrate": "node scripts/run-migrations.js",
+    "migrate": "node --env-file-if-exists=.env scripts/run-migrations.js",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"

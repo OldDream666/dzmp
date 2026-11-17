@@ -20,6 +20,8 @@ interface LotteryHistoryEntry {
   ticket: PublicTicketLite;
 }
 
+type StyleWithCustomVars = React.CSSProperties & Record<`--${string}`, string | number>;
+
 export default function LotteryPage() {
   const [tokenInput, setTokenInput] = useState("");
   const [isVerified, setIsVerified] = useState(false);
@@ -317,7 +319,7 @@ export default function LotteryPage() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [isVerified, rolling, startRolling, stopRolling, reroll, confirmWinner, setBatchSize]);
+  }, [isVerified, rolling, startRolling, stopRolling, reroll, confirmWinner, resetDisplay, setBatchSize]);
 
   const handleLogout = async () => {
     try {
@@ -343,7 +345,6 @@ export default function LotteryPage() {
     displaySlots.push(null);
   }
   const gridColumns = Math.min(displaySlots.length, 3) || 1;
-  const activeCount = displaySlots.filter((s) => !!s).length;
 
   const gridRef = useRef<HTMLDivElement | null>(null);
   const [gridOverflowing, setGridOverflowing] = useState(false);
@@ -433,7 +434,7 @@ export default function LotteryPage() {
               <div className="mt-4 flex-1 pr-2 min-h-0 max-h-full overflow-hidden">
                 {history.length === 0 && <p className="text-sm text-white/50">暂无记录</p>}
                 {history.length > 0 && (
-                  <div className="scroll-loop" style={{ ['--scroll-duration' as any]: `${scrollDuration}s` } as React.CSSProperties}>
+                  <div className="scroll-loop" style={{ "--scroll-duration": `${scrollDuration}s` } as StyleWithCustomVars}>
                     <div className="scroll-loop__inner">
                       {history.map((entry) => (
                         <div key={entry.id} className="rounded-2xl border history-card px-5 py-4">
