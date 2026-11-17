@@ -95,8 +95,12 @@ export const RATE_LIMITS = {
    */
   failedPerStudentIp: { limit: 5, windowMs: 600_000 },
   failedPerIp: { limit: 60, windowMs: 600_000 },
-  /** 三端口令的爆破保护 */
-  loginPerIp: { limit: 10, windowMs: 600_000 },
+  /**
+   * 三端口令的爆破保护。
+   * 上限需高于「活动开始时 8 名检票员 + 管理员 + 抽奖主持人共用同一出口 IP 连续登录」
+   * 这一正常峰值，否则会误封自己人。
+   */
+  loginPerIp: { limit: 30, windowMs: 600_000 },
 } as const satisfies Record<string, WindowSpec>;
 
 /**
