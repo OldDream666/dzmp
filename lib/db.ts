@@ -17,10 +17,22 @@ function shouldUseSSL(url: string) {
 }
 
 // 常驻单进程部署：连接数是 进程数 × POOL_MAX 的固定值，不再随实例数漂移
-const POOL_MAX = Number(process.env.DB_POOL_MAX ?? 30);
-const POOL_MIN = Number(process.env.DB_POOL_MIN ?? 0);
-const STMT_TIMEOUT = Number(process.env.DB_STMT_TIMEOUT ?? 30000);
-const IDLE_TX_TIMEOUT = Number(process.env.DB_IDLE_TX_TIMEOUT ?? 60000);
+function intFromEnv(name: string, fallback: number) {
+  const parsed = Number(process.env[name]);
+  // 未设置或写成空串/拼错时 Number() 会给出 NaN，而 NaN 作为 max 会让池永不判满，
+  // 正好退化成这次要消灭的「连接数失控」，所以必须显式兜底
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+}
+
+function nonNegativeIntFromEnv(name: string, fallback: number) {
+  const parsed = Number(process.env[name]);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : fallback;
+}
+
+const POOL_MAX = intFromEnv("DB_POOL_MAX", 30);
+const POOL_MIN = nonNegativeIntFromEnv("DB_POOL_MIN", 0);
+const STMT_TIMEOUT = intFromEnv("DB_STMT_TIMEOUT", 30000);
+const IDLE_TX_TIMEOUT = intFromEnv("DB_IDLE_TX_TIMEOUT", 60000);
 
 const pool =
   globalRef.__dzmpDb.pool ??
@@ -29,8 +41,8 @@ const pool =
     ssl: shouldUseSSL(DATABASE_URL) ? { rejectUnauthorized: false } : undefined,
     max: POOL_MAX,
     min: POOL_MIN,
-    idleTimeoutMillis: Number(process.env.DB_POOL_IDLE ?? 60000),
-    connectionTimeoutMillis: Number(process.env.DB_POOL_TIMEOUT ?? 10000),
+    idleTimeoutMillis: intFromEnv("DB_POOL_IDLE", 60000),
+    connectionTimeoutMillis: intFromEnv("DB_POOL_TIMEOUT", 10000),
     application_name: `dzmp_app_${process.env.NODE_ENV ?? "dev"}`,
   });
 
@@ -186,6 +198,16 @@ export async function closePool() {
   } catch (err) {
     console.error("Error closing pool:", err);
   }
+}
+
+// 仅在常驻的生产进程里接管退出信号，让 systemd/docker 重启时连接被干净释放
+if (process.env.NODE_ENV === "production") {
+  const shutdown = (signal: string) => {
+    console.log(`收到 ${signal}，正在关闭数据库连接池`);
+    void closePool().finally(() => process.exit(0));
+  };
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+  process.once("SIGINT", () => shutdown("SIGINT"));
 }
 
 export { pool };

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createSessionCookie, verifyRoleCredential } from "@/lib/auth";
+import { guardLogin } from "@/lib/rate-guard";
 
 const roles = ["admin", "checkin", "lottery"] as const;
 const schema = z.object({
@@ -9,6 +10,10 @@ const schema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  // 恒定时间比较只能消除侧信道，挡不住无限次爆破，必须配限速
+  const limited = guardLogin(request);
+  if (limited) return limited;
+
   try {
     const payload = schema.parse(await request.json());
     if (!verifyRoleCredential(payload.role, payload.token)) {

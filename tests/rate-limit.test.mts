@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { consumeRateLimit, resetRateLimits } from "../lib/rate-limit.ts";
+import { clientIp, consumeRateLimit, peekRateLimit, resetRateLimits } from "../lib/rate-limit.ts";
 
 test("窗口内允许到上限，超出后拒绝", () => {
   resetRateLimits();
@@ -45,4 +45,33 @@ test("retryAfter 反映剩余窗口而不是写死值", () => {
 
   assert.equal(blocked.allowed, false);
   assert.equal(blocked.retryAfterSeconds, 45);
+});
+
+test("clientIp 取 X-Forwarded-For 最右侧一项，忽略客户端自述的最左值", () => {
+  const headers = new Headers({ "x-forwarded-for": "1.2.3.4, 10.0.0.7" });
+  assert.equal(clientIp(headers), "10.0.0.7");
+});
+
+test("clientIp 在没有 XFF 时回退到 x-real-ip", () => {
+  const headers = new Headers({ "x-real-ip": "10.0.0.9" });
+  assert.equal(clientIp(headers), "10.0.0.9");
+});
+
+test("clientIp 取不到来源时返回 null，调用方应跳过按 IP 限流", () => {
+  assert.equal(clientIp(new Headers()), null);
+  assert.equal(clientIp(new Headers({ "x-forwarded-for": " , " })), null);
+});
+
+test("peekRateLimit 只读，不消耗额度", () => {
+  resetRateLimits();
+  const now = 5_000_000;
+
+  const first = peekRateLimit("p", 1, 1000, now);
+  const second = peekRateLimit("p", 1, 1000, now);
+
+  assert.equal(first.allowed, true);
+  assert.equal(second.allowed, true);
+
+  consumeRateLimit("p", 1, 1000, now);
+  assert.equal(peekRateLimit("p", 1, 1000, now).allowed, false);
 });

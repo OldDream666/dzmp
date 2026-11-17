@@ -22,10 +22,28 @@ function pruneExpired(now: number) {
   }
 }
 
-/**
- * 固定窗口计数器。key 由调用方拼装（建议包含作用域与标识），
- * now 可注入以便测试窗口边界。
- */
+function retryAfter(bucket: Bucket, now: number) {
+  return Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+}
+
+/** 只读检查，不消耗额度。用于「先判断是否已被封禁，再决定要不要计入」。 */
+export function peekRateLimit(
+  key: string,
+  limit: number,
+  windowMs: number,
+  now: number = Date.now()
+): RateLimitResult {
+  const bucket = buckets.get(key);
+  if (!bucket || now >= bucket.resetAt) {
+    return { allowed: true, remaining: limit, retryAfterSeconds: 0 };
+  }
+  if (bucket.count >= limit) {
+    return { allowed: false, remaining: 0, retryAfterSeconds: retryAfter(bucket, now) };
+  }
+  return { allowed: true, remaining: limit - bucket.count, retryAfterSeconds: 0 };
+}
+
+/** 固定窗口计数器。now 可注入以便测试窗口边界。 */
 export function consumeRateLimit(
   key: string,
   limit: number,
@@ -44,11 +62,7 @@ export function consumeRateLimit(
   }
 
   if (bucket.count >= limit) {
-    return {
-      allowed: false,
-      remaining: 0,
-      retryAfterSeconds: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)),
-    };
+    return { allowed: false, remaining: 0, retryAfterSeconds: retryAfter(bucket, now) };
   }
 
   bucket.count += 1;
@@ -60,28 +74,54 @@ export function resetRateLimits() {
   buckets.clear();
 }
 
-/** 取客户端 IP。应用仅经反向代理对外时，优先信任代理写入的 X-Forwarded-For。 */
-export function clientIp(headers: Headers): string {
-  const forwarded = headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  const realIp = headers.get("x-real-ip");
-  if (realIp) return realIp.trim();
-  return "unknown";
+export interface WindowSpec {
+  limit: number;
+  windowMs: number;
 }
-
-type WindowSpec = { limit: number; windowMs: number };
 
 export const RATE_LIMITS = {
   /** 单个 客户端+学号 的查询/刷码预算，需高于前端轮询频率（约 14 次/分钟） */
-  lookupPerStudent: { limit: 40, windowMs: 60_000 } satisfies WindowSpec,
+  lookupPerStudent: { limit: 40, windowMs: 60_000 },
   /** 领票是低频动作，收紧一些 */
-  claimPerStudent: { limit: 10, windowMs: 60_000 } satisfies WindowSpec,
+  claimPerStudent: { limit: 10, windowMs: 60_000 },
   /**
-   * 粗粒度的单 IP 洪水兜底。校园网常见大量学生共用出口 IP，
-   * 因此这里不能设得太紧，它只用于挡住明显的洪水，不承担身份校验职责。
+   * 粗粒度的单 IP 洪水兜底。校园网大量学生共用出口 IP，
+   * 因此这里不能设得太紧，它只挡明显的洪水。
    */
-  floodPerIp: { limit: 1500, windowMs: 60_000 } satisfies WindowSpec,
-} as const;
+  floodPerIp: { limit: 1500, windowMs: 60_000 },
+  /**
+   * 真正的枚举防线：只对「查询失败」计数。
+   * 枚举学号必须靠猜姓名，每次猜错都消耗这里；正常学生输错几次不会触顶。
+   */
+  failedPerStudentIp: { limit: 5, windowMs: 600_000 },
+  failedPerIp: { limit: 60, windowMs: 600_000 },
+  /** 三端口令的爆破保护 */
+  loginPerIp: { limit: 10, windowMs: 600_000 },
+} as const satisfies Record<string, WindowSpec>;
+
+/**
+ * 取客户端 IP。
+ *
+ * 只取 X-Forwarded-For 最右侧一项：该值由我们信任的反向代理追加，
+ * 客户端无法伪造；最左侧一项来自客户端自述，取它等于把限流交给攻击者。
+ * 因此反向代理必须覆盖而非透传客户端自带的 XFF。
+ *
+ * 无法判断来源时返回 null，调用方应跳过按 IP 的限流——
+ * 宁可退化为不限流，也不要让所有请求挤进同一个 "unknown" 桶。
+ */
+export function clientIp(headers: Headers): string | null {
+  const forwarded = headers.get("x-forwarded-for");
+  if (forwarded) {
+    const parts = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const rightmost = parts[parts.length - 1];
+    if (rightmost) return rightmost;
+  }
+
+  const realIp = headers.get("x-real-ip");
+  if (realIp) return realIp.trim();
+
+  return null;
+}

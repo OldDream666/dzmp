@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getTicketByStudent } from "@/lib/tickets";
-import { guardFlood, guardPerStudent } from "@/lib/rate-guard";
+import { guardFailures, guardFlood, guardPerStudent, noteFailure } from "@/lib/rate-guard";
 import { RATE_LIMITS } from "@/lib/rate-limit";
 
 const STUDENT_NUMBER_PATTERN = /^[0-9A-Za-z-]+$/;
@@ -31,9 +31,13 @@ export async function POST(request: Request) {
     const limited = guardPerStudent(request, payload.studentNumber, RATE_LIMITS.lookupPerStudent);
     if (limited) return limited;
 
+    const blocked = guardFailures(request, payload.studentNumber);
+    if (blocked) return blocked;
+
     const result = await getTicketByStudent(payload.name, payload.studentNumber);
 
     if (!result) {
+      noteFailure(request, payload.studentNumber);
       return errorResponse(
         404,
         "NOT_FOUND",

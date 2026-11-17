@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { claimTicketForStudent, ClaimError } from "@/lib/claim";
-import { guardFlood, guardPerStudent } from "@/lib/rate-guard";
+import { guardFailures, guardFlood, guardPerStudent, noteFailure } from "@/lib/rate-guard";
 import { RATE_LIMITS } from "@/lib/rate-limit";
 
 const STUDENT_NUMBER_PATTERN = /^[0-9A-Za-z-]+$/;
@@ -20,11 +20,17 @@ export async function POST(request: Request) {
   const flood = guardFlood(request);
   if (flood) return flood;
 
+  let studentNumber = "";
+
   try {
     const payload = schema.parse(await request.json());
+    studentNumber = payload.studentNumber;
 
     const limited = guardPerStudent(request, payload.studentNumber, RATE_LIMITS.claimPerStudent);
     if (limited) return limited;
+
+    const blocked = guardFailures(request, payload.studentNumber);
+    if (blocked) return blocked;
 
     const result = await claimTicketForStudent(payload.name, payload.studentNumber);
     return NextResponse.json({ ...result.payload, alreadyClaimed: result.alreadyClaimed });
@@ -33,8 +39,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: error.issues[0]?.message ?? "参数错误" }, { status: 400 });
     }
     if (error instanceof ClaimError) {
-      const status =
-        error.code === "not_found" ? 404 : error.code === "name_mismatch" ? 409 : 409;
+      if (error.code === "not_found" || error.code === "name_mismatch") {
+        noteFailure(request, studentNumber);
+      }
+      const status = error.code === "not_found" ? 404 : 409;
       return NextResponse.json({ message: error.message, code: error.code }, { status });
     }
     console.error("claim ticket error", error);

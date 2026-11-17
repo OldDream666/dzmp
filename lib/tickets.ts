@@ -188,8 +188,14 @@ async function issueTicketWithClient(client: PoolClient, input: IssueTicketInput
     return buildTicketResponse(inserted.rows[0]);
   } catch (error) {
     await client.query("ROLLBACK TO SAVEPOINT issue_ticket");
-    // 并发下同一学号可能被另一请求抢先插入，回读并返回已有票，保持幂等
-    if ((error as { code?: string }).code === "23505") {
+
+    const conflict = error as { code?: string; constraint?: string };
+    // 只处理「学号被抢先插入」这一种冲突。tickets 上 student_number 与 ticket_code
+    // 都是 UNIQUE，若只判 SQLSTATE 会把票号冲突也当成幂等命中，掩盖真实错误。
+    if (conflict.code === "23505" && conflict.constraint === "tickets_student_number_key") {
+      // 该号并未真正写入任何行，退回回收池，避免序列出现永久空洞
+      await client.query(`INSERT INTO ticket_code_pool (code) VALUES ($1) ON CONFLICT DO NOTHING`, [ticketCode]);
+
       const raced = await client.query<TicketRecord>(
         `SELECT * FROM tickets WHERE student_number = $1 LIMIT 1`,
         [normalizedNumber]

@@ -120,10 +120,12 @@ npm run migrate
 
 本项目按「自有服务器 + 常驻 Node 进程」部署，不使用 serverless 平台：
 
-- Node.js 26 LTS，单进程 `next start`（可用 systemd 守护），配置 `DATABASE_URL`、三个端口令与 `SESSION_SECRET`。
+- Node.js 20.9+（推荐 26 LTS），单进程 `next start`（可用 systemd 守护），配置 `DATABASE_URL`、三个端口令与 `SESSION_SECRET`。
 - PostgreSQL 与应用同机部署，只监听 `127.0.0.1`，不要暴露公网；同机连接会自动跳过 SSL。
 - 连接数上限为 `进程数 × DB_POOL_MAX`（默认 30）。不要启用多进程 cluster，否则需同步下调 `DB_POOL_MAX` 或提高 Postgres 的 `max_connections`。
 - 必须通过 HTTPS 反向代理（推荐 Caddy）对外提供服务：检票页调用摄像头依赖安全上下文，纯 HTTP 下扫码不可用。
+- **反向代理必须覆盖 `X-Forwarded-For`（而非透传客户端自带的值）**，例如 Caddy 的 `header_up X-Forwarded-For {remote_host}`。应用只采信该头部最右侧一项；取值缺失时会跳过按 IP 的限流，以免所有请求挤进同一个计数桶。
+- 接口限流是**进程内内存计数**，重启后清零、不跨实例共享；单进程部署下这是刻意的简化。
 - 建议将管理端与检票端路径限制在校园网或 VPN 范围内，并做好数据库定时备份与恢复演练。
 
 ## Excel 批量导入

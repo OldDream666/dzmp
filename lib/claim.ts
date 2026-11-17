@@ -51,7 +51,7 @@ export interface ClaimantListResult {
 }
 
 export class ClaimError extends Error {
-  constructor(message: string, public code: "not_found" | "name_mismatch" | "already_claimed") {
+  constructor(message: string, public code: "not_found" | "name_mismatch" | "already_claimed" | "revoked") {
     super(message);
     this.name = "ClaimError";
   }
@@ -104,6 +104,16 @@ export async function claimTicketForStudent(studentName: string, studentNumber: 
       if (existing) {
         return { payload: existing, alreadyClaimed: true };
       }
+    }
+
+    // 被管理员撤销的票不能被自助领票「复活」：issueTicket 的查询不过滤状态，
+    // 命中已撤销的行会把它改回 issued 并换新密钥，等于让撤销失效
+    const revoked = await client.query(
+      `SELECT 1 FROM tickets WHERE student_number = $1 AND status = 'revoked' LIMIT 1`,
+      [record.student_number]
+    );
+    if (revoked.rowCount) {
+      throw new ClaimError("该门票已被撤销，请联系活动负责人", "revoked");
     }
 
     const issued = await issueTicket(
