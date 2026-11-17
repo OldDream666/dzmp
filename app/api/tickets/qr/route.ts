@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getTicketByStudent } from "@/lib/tickets";
+import { guardFlood, guardPerStudent } from "@/lib/rate-guard";
+import { RATE_LIMITS } from "@/lib/rate-limit";
 
 const schema = z.object({
   name: z.string().min(1),
@@ -8,9 +10,16 @@ const schema = z.object({
 });
 
 export async function POST(request: Request) {
+  const flood = guardFlood(request);
+  if (flood) return flood;
+
   try {
     const json = await request.json();
     const payload = schema.parse(json);
+
+    const limited = guardPerStudent(request, payload.studentNumber, RATE_LIMITS.lookupPerStudent);
+    if (limited) return limited;
+
     const result = await getTicketByStudent(payload.name, payload.studentNumber);
 
     if (!result) {

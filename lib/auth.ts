@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { NextRequest } from "next/server";
 import { getServerEnv } from "@/lib/env";
 
@@ -32,6 +32,14 @@ function getSessionSecret() {
   return getServerEnv().SESSION_SECRET;
 }
 
+// 口令与签名比较使用恒定时间算法，避免通过响应耗时逐字符推断
+function safeEqual(a: string, b: string) {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
 function signSegment(segment: string) {
   return createHmac("sha256", getSessionSecret()).update(segment).digest("base64url");
 }
@@ -47,7 +55,7 @@ function decodeSession(token: string | null): SessionPayload | null {
   const [segment, signature] = token.split(".");
   if (!segment || !signature) return null;
   const expected = signSegment(segment);
-  if (signature !== expected) return null;
+  if (!safeEqual(signature, expected)) return null;
   try {
     const payload = JSON.parse(Buffer.from(segment, "base64url").toString("utf-8")) as SessionPayload;
     if (!payload.exp || !payload.role || payload.exp < Date.now()) {
@@ -74,7 +82,7 @@ function buildClearCookie() {
 
 export function verifyRoleCredential(role: SessionRole, candidate: string) {
   if (!candidate) return false;
-  return candidate === getRoleSecret(role);
+  return safeEqual(candidate, getRoleSecret(role));
 }
 
 export function createSessionCookie(role: SessionRole) {

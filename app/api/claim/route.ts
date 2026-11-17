@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { claimTicketForStudent, ClaimError } from "@/lib/claim";
+import { guardFlood, guardPerStudent } from "@/lib/rate-guard";
+import { RATE_LIMITS } from "@/lib/rate-limit";
 
 const STUDENT_NUMBER_PATTERN = /^[0-9A-Za-z-]+$/;
 
@@ -15,8 +17,15 @@ const schema = z.object({
 });
 
 export async function POST(request: Request) {
+  const flood = guardFlood(request);
+  if (flood) return flood;
+
   try {
     const payload = schema.parse(await request.json());
+
+    const limited = guardPerStudent(request, payload.studentNumber, RATE_LIMITS.claimPerStudent);
+    if (limited) return limited;
+
     const result = await claimTicketForStudent(payload.name, payload.studentNumber);
     return NextResponse.json({ ...result.payload, alreadyClaimed: result.alreadyClaimed });
   } catch (error) {
