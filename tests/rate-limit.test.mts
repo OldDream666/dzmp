@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clientIp, consumeRateLimit, peekRateLimit, resetRateLimits } from "../lib/rate-limit.ts";
+import {
+  clientIp,
+  consumeRateLimit,
+  countFailedStudentNumbers,
+  noteFailedStudentNumber,
+  peekRateLimit,
+  resetRateLimits,
+} from "../lib/rate-limit.ts";
 
 test("窗口内允许到上限，超出后拒绝", () => {
   resetRateLimits();
@@ -74,4 +81,34 @@ test("peekRateLimit 只读，不消耗额度", () => {
 
   consumeRateLimit("p", 1, 1000, now);
   assert.equal(peekRateLimit("p", 1, 1000, now).allowed, false);
+});
+test("失败学号按去重计数：同一学号重试多次只占一个名额", () => {
+  resetRateLimits();
+  const now = 6_000_000;
+
+  noteFailedStudentNumber("10.0.0.1", "20260001", 600_000, now);
+  noteFailedStudentNumber("10.0.0.1", "20260001", 600_000, now + 1000);
+  noteFailedStudentNumber("10.0.0.1", "20260001", 600_000, now + 2000);
+
+  assert.equal(countFailedStudentNumbers("10.0.0.1", 600_000, now + 3000), 1);
+});
+
+test("失败学号按 IP 隔离，不同 IP 互不影响", () => {
+  resetRateLimits();
+  const now = 7_000_000;
+
+  noteFailedStudentNumber("10.0.0.1", "20260001", 600_000, now);
+  noteFailedStudentNumber("10.0.0.2", "20260002", 600_000, now);
+
+  assert.equal(countFailedStudentNumbers("10.0.0.1", 600_000, now), 1);
+  assert.equal(countFailedStudentNumbers("10.0.0.2", 600_000, now), 1);
+});
+
+test("失败学号超出窗口后不再计数", () => {
+  resetRateLimits();
+  const start = 8_000_000;
+
+  noteFailedStudentNumber("10.0.0.1", "20260001", 1000, start);
+  assert.equal(countFailedStudentNumbers("10.0.0.1", 1000, start + 500), 1);
+  assert.equal(countFailedStudentNumbers("10.0.0.1", 1000, start + 1000), 0);
 });

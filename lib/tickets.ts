@@ -192,7 +192,7 @@ async function issueTicketWithClient(client: PoolClient, input: IssueTicketInput
     const conflict = error as { code?: string; constraint?: string };
     // 只处理「学号被抢先插入」这一种冲突。tickets 上 student_number 与 ticket_code
     // 都是 UNIQUE，若只判 SQLSTATE 会把票号冲突也当成幂等命中，掩盖真实错误。
-    if (conflict.code === "23505" && conflict.constraint === "tickets_student_number_key") {
+    if (conflict.code === "23505" && conflict.constraint?.includes("student_number")) {
       // 该号并未真正写入任何行，退回回收池，避免序列出现永久空洞
       await client.query(`INSERT INTO ticket_code_pool (code) VALUES ($1) ON CONFLICT DO NOTHING`, [ticketCode]);
 

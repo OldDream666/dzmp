@@ -11,6 +11,11 @@ interface Bucket {
 
 const buckets = new Map<string, Bucket>();
 
+// 记录每个出口 IP 在时间窗内「失败过的不同学号」
+const failedNumbersByIp = new Map<string, Map<string, number>>();
+
+let warnedMissingIp = false;
+
 // 单进程部署，进程内计数即可；超过阈值时顺带清理过期桶，避免内存无界增长
 const PRUNE_THRESHOLD = 5000;
 
@@ -72,11 +77,59 @@ export function consumeRateLimit(
 /** 仅用于测试，重置全部计数。 */
 export function resetRateLimits() {
   buckets.clear();
+  failedNumbersByIp.clear();
 }
 
 export interface WindowSpec {
   limit: number;
   windowMs: number;
+}
+
+/**
+ * 记录一次失败涉及到的学号。枚举的特征是「同一出口 IP 下冒出大量不同学号」，
+ * 因此这里按不同学号去重计数，而不是累计失败次数——后者在校园共用出口 IP 的
+ * 场景里会被正常用户的重试迅速吃满，反而把所有人挡在门外。
+ */
+export function noteFailedStudentNumber(
+  ip: string,
+  studentNumber: string,
+  windowMs: number,
+  now: number = Date.now()
+) {
+  let perIp = failedNumbersByIp.get(ip);
+  if (!perIp) {
+    perIp = new Map();
+    failedNumbersByIp.set(ip, perIp);
+  }
+
+  for (const [number, at] of perIp) {
+    if (now - at >= windowMs) perIp.delete(number);
+  }
+
+  if (!perIp.has(studentNumber)) {
+    perIp.set(studentNumber, now);
+  }
+}
+
+export function countFailedStudentNumbers(ip: string, windowMs: number, now: number = Date.now()): number {
+  const perIp = failedNumbersByIp.get(ip);
+  if (!perIp) return 0;
+
+  let count = 0;
+  for (const [number, at] of perIp) {
+    if (now - at < windowMs) count += 1;
+    else perIp.delete(number);
+  }
+  return count;
+}
+
+/** 解析不到来源 IP 时只告警一次，避免日志被刷爆，也避免静默失去整层限流。 */
+export function warnMissingClientIpOnce() {
+  if (warnedMissingIp) return;
+  warnedMissingIp = true;
+  console.warn(
+    "未能从请求头解析客户端 IP（缺少 X-Forwarded-For / X-Real-IP），按 IP 的限流已跳过。请检查反向代理是否覆盖该头部。"
+  );
 }
 
 export const RATE_LIMITS = {
@@ -94,7 +147,12 @@ export const RATE_LIMITS = {
    * 枚举学号必须靠猜姓名，每次猜错都消耗这里；正常学生输错几次不会触顶。
    */
   failedPerStudentIp: { limit: 5, windowMs: 600_000 },
-  failedPerIp: { limit: 60, windowMs: 600_000 },
+  /**
+   * 真正的枚举防线：同一出口 IP 下去重的失败学号数量。
+   * 只对「查询失败」计数，且按学号去重——正常用户反复重试自己的学号只占 1 个名额，
+   * 而枚举必须冒出大量不同学号，因此这里是唯一按「最坏峰值」定也不误伤正常人的维度。
+   */
+  failedDistinctNumbersPerIp: { limit: 20, windowMs: 600_000 },
   /**
    * 三端口令的爆破保护。
    * 上限需高于「活动开始时 8 名检票员 + 管理员 + 抽奖主持人共用同一出口 IP 连续登录」
